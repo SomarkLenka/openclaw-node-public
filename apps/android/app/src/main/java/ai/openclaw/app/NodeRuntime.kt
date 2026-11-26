@@ -1016,6 +1016,9 @@ class NodeRuntime internal constructor(
   private val motionHandler = MotionHandler(appContext = appContext)
 
   private val mobileUiHandler = MobileUiHandler()
+
+  // Somark: persisted record of gateway connection gaps.
+  private val somarkConnectionJournal = ai.openclaw.app.somark.SomarkConnectionJournal(appContext)
   private var lastMobileUiConnected = mobileUiHandler.isConnected.value
 
   private val invokeDispatcher: InvokeDispatcher =
@@ -1079,6 +1082,7 @@ class NodeRuntime internal constructor(
         SensitiveFeatureConfig.accessibilityControlEnabled && mobileUiHandler.isConnected.value
       },
       voiceWakeAvailable = ::isVoiceWakeCapabilityEnabled,
+      somarkConnectionJournal = somarkConnectionJournal,
     )
 
   private val connectionManager: ConnectionManager =
@@ -1867,6 +1871,7 @@ class NodeRuntime internal constructor(
           nodeStatusText = "Connected"
         }
         notificationOutbox.onConnected()
+        reportSomarkConnectionRestored()
         publishNodePresenceAliveBeacon(NodePresenceAliveBeacon.Trigger.Connect)
         startNodeHostStatsReporting()
         refreshNodesDevices()
@@ -1887,6 +1892,7 @@ class NodeRuntime internal constructor(
           nodeConnectionProblem = gatewayProblemAfterDisconnect(nodeConnectionProblem, message)
           nodeStatusText = nodeConnectionProblem?.takeIf { it.isNetworkFailure }?.message ?: message
         }
+        somarkConnectionJournal.onDisconnected(message, nodeConnectionProblem?.isNetworkFailure == true)
       },
       onConnectFailure = { error, pauseReconnect ->
         updateStatus {
@@ -1907,6 +1913,19 @@ class NodeRuntime internal constructor(
    * Each session keeps ownership of desired-connection, auth-pause, and readiness decisions.
    */
   private val networkMonitor = NetworkMonitor(appContext, ::retryGatewaySessionsAfterNetworkRestore)
+
+  /** Somark: sends the gap that just closed, so the gateway can track how often and why the node drops. */
+  private fun reportSomarkConnectionRestored() {
+    val gap = somarkConnectionJournal.onConnected() ?: return
+    scope.launch {
+      nodeSession.sendNodeEventForEndpoint(
+        expectedEndpointStableId = nodeSession.currentEndpointStableId(),
+        event = ai.openclaw.app.somark.SomarkConnectionJournal.RESTORED_EVENT,
+        payloadJson = gap.toString(),
+        logFailure = false,
+      )
+    }
+  }
 
   private fun retryGatewaySessionsAfterNetworkRestore() {
     launchGatewayLifecycle {

@@ -46,6 +46,7 @@ class InvokeDispatcher(
   motionPedometerAvailable: () -> Boolean,
   mobileUiAvailable: () -> Boolean,
   private val voiceWakeAvailable: () -> Boolean,
+  somarkConnectionJournal: ai.openclaw.app.somark.SomarkConnectionJournal? = null,
 ) {
   private class CommandGate(
     val isAvailable: () -> Boolean,
@@ -120,6 +121,12 @@ class InvokeDispatcher(
       Command(OpenClawMobileUiCommand.Observe.rawValue, mobileUiHandler::handleObserve, mobileUiGate),
       Command(OpenClawMobileUiCommand.Act.rawValue, mobileUiHandler::handleAct, mobileUiGate),
       Command("debug.logs", { debugHandler.handleLogs() }, debugGate),
+      // Somark extension commands. The gateway must allow them in gateway.nodes.commands.allow.
+      *listOfNotNull(
+        somarkConnectionJournal?.let { journal ->
+          Command(ai.openclaw.app.somark.SomarkConnectionJournal.HISTORY_COMMAND, { journal.handleHistoryInvoke() })
+        },
+      ).toTypedArray(),
       Command("debug.ed25519", { debugHandler.handleEd25519() }, debugGate),
     )
   private val commandsByName = commands.associateBy(Command::name)
