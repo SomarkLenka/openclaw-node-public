@@ -373,6 +373,8 @@ android {
 
   defaultConfig {
     applicationId = openClawAndroidApplicationId
+    // Somark: brand label generated outside the native i18n inventory.
+    resValue("string", "somark_app_name", "Somark")
     minSdk = 31
     targetSdk = 36
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -429,6 +431,7 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    resValues = true
   }
 
   androidResources {

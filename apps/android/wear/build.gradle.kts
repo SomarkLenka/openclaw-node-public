@@ -68,6 +68,7 @@ android {
     // Data Layer traffic is scoped to matching package names and signatures.
     // Must match the phone app id for the Wear Data Layer pairing.
     applicationId = "org.somark.app"
+    resValue("string", "somark_app_name", "Somark")
     minSdk = 31
     targetSdk = 36
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -92,6 +93,7 @@ android {
 
   buildFeatures {
     compose = true
+    resValues = true
   }
 
   testOptions {

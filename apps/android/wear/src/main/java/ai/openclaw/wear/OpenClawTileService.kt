@@ -33,7 +33,7 @@ class OpenClawTileService :
     val openClickable = clickable(action = wearLaunchAction(this@OpenClawTileService, WearLaunchTarget.Chat), id = "open_openclaw")
     val layout =
       primaryLayout(
-        titleSlot = { text(getString(R.string.app_name).layoutString) },
+        titleSlot = { text(getString(R.string.somark_app_name).layoutString) },
         mainSlot = {
           avatarButton(
             onClick = talkClickable,
