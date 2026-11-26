@@ -28,12 +28,12 @@ class SomarkPhase1Test {
   }
 
   @Test
-  fun deniedAppsAreInvisibleToNotificationPaths() {
+  fun blockedAppsStayReadableButAreDenied() {
     SomarkAppDenylist.replace(context, listOf(" com.bank.app ", ""))
     assertTrue(SomarkAppDenylist.isDenied("com.bank.app"))
     assertFalse(SomarkAppDenylist.isDenied("com.whatsapp"))
-    assertFalse(isGatewayVisibleNotification(context.packageName, "com.bank.app"))
-    assertTrue(isGatewayVisibleNotification(context.packageName, "com.whatsapp"))
+    // Notifications from blocked apps are still forwarded; only control paths refuse them.
+    assertTrue(isGatewayVisibleNotification(context.packageName, "com.bank.app"))
     assertEquals(setOf("com.bank.app"), SomarkAppDenylist.state.value)
   }
 

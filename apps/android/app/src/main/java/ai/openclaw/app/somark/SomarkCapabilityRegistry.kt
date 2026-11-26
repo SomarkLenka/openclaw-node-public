@@ -109,7 +109,8 @@ object SomarkCapabilityRegistry {
         }
         putJsonObject("denylist") {
           put("blockedApps", SomarkAppDenylist.size)
-          put("enforcedIn", JsonArray(listOf("notifications", "device.apps", "mobile.ui").map(::JsonPrimitive)))
+          // Blocked apps stay readable (notifications, app list) but cannot be controlled.
+          put("enforcedIn", JsonArray(listOf("notifications.actions", "mobile.ui.observe", "mobile.ui.act").map(::JsonPrimitive)))
         }
         putJsonArray("capabilities") {
           capabilities.forEach { capability ->

@@ -88,8 +88,6 @@ private class AndroidDeviceAppSource(
         appInfo.packageName
           ?.trim()
           ?.takeIf(String::isNotEmpty)
-          // Somark: denied apps are left out of the installed-apps list.
-          ?.takeUnless(ai.openclaw.app.somark.SomarkAppDenylist::isDenied)
           ?.let { packageName ->
             val label = packageManager.getApplicationLabel(appInfo).toString().trim()
             DeviceAppEntry(

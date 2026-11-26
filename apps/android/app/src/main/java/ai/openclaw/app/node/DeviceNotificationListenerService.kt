@@ -40,11 +40,7 @@ internal fun isGatewayVisibleNotification(
 ): Boolean {
   val appPackage = appPackageName.trim()
   val notificationPackage = notificationPackageName?.trim().orEmpty()
-  return appPackage.isNotEmpty() &&
-    notificationPackage.isNotEmpty() &&
-    notificationPackage != appPackage &&
-    // Somark: denied apps are invisible to every notification path (store, list, events, actions).
-    !ai.openclaw.app.somark.SomarkAppDenylist.isDenied(notificationPackage)
+  return appPackage.isNotEmpty() && notificationPackage.isNotEmpty() && notificationPackage != appPackage
 }
 
 data class DeviceNotificationEntry(
@@ -208,9 +204,6 @@ class DeviceNotificationListenerService : NotificationListenerService() {
     DeviceNotificationStore.remove(key)
     rememberRecentPackage(removed.packageName)
     if (removed.packageName == packageName) {
-      return
-    }
-    if (!isGatewayVisibleNotification(packageName, removed.packageName)) {
       return
     }
     val packageName = removed.packageName.trim()
@@ -403,6 +396,10 @@ class DeviceNotificationListenerService : NotificationListenerService() {
             isGatewayVisibleNotification(packageName, it.packageName)
         }
         ?: return notificationActionError("NOTIFICATION_NOT_FOUND", "notification key not found")
+    // Somark: blocked apps' notifications can be read but never opened, dismissed or replied to.
+    if (ai.openclaw.app.somark.SomarkAppDenylist.isDenied(sbn.packageName)) {
+      return notificationActionError("APP_BLOCKED", "this app is blocked from OpenClaw control on this phone")
+    }
     if (actionRequiresClearableNotification(request.kind) && !sbn.isClearable) {
       return notificationActionError("NOTIFICATION_NOT_CLEARABLE", "notification is ongoing or protected")
     }

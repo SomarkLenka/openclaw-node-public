@@ -1978,8 +1978,6 @@ class NodeRuntime internal constructor(
         ?: return false
     val packageName = payload["packageName"].asStringOrNull()?.trim().orEmpty()
     if (packageName.isEmpty()) return false
-    // Somark: an app denied after the event was queued is dropped before delivery.
-    if (ai.openclaw.app.somark.SomarkAppDenylist.isDenied(packageName)) return false
     val policy = prefs.getNotificationForwardingPolicy(appPackageName = appContext.packageName)
     if (event.gatewayId != null && event.gatewayId != prefs.gatewayRegistry.activeStableId.value) return false
     val eventSessionKey = payload["sessionKey"].asStringOrNull()?.trim()?.ifEmpty { null }

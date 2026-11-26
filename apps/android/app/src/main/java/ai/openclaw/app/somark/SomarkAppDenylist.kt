@@ -7,12 +7,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Somark: apps that OpenClaw must never see or touch.
+ * Somark: apps OpenClaw must never control (payments, crypto, passwords, authenticators).
  *
+ * Their notifications still reach OpenClaw and they still appear in the app list, but every
+ * control path refuses them: notification actions (open, dismiss, reply) and screen observe/act.
  * The list lives only on the phone. No gateway command can read the package names or change the
- * list; it is edited in Settings behind the device's biometric or screen-lock check. Every adapter
- * that exposes another app (notifications, installed apps, screen observe/act) asks [isDenied]
- * before it reads or acts, so a denied app is invisible at the lowest level.
+ * list; it is edited in Settings behind the device's biometric or screen-lock check.
  */
 object SomarkAppDenylist {
   private const val PREFS_NAME = "somark.app_denylist"

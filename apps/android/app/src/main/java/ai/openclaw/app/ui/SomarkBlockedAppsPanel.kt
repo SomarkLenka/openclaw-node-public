@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 private const val BLOCKED_APPS_RESULT_LIMIT = 40
 
 /**
- * Somark: the phone-side list of apps OpenClaw can never see or control. Viewing is open; every
+ * Somark: the phone-side list of apps OpenClaw can never control (payments, crypto, passwords, authenticators). Viewing is open; every
  * change needs the device's fingerprint/face or screen lock, so an agent driving the screen
  * cannot edit it.
  */
@@ -62,7 +62,7 @@ internal fun SomarkBlockedAppsPanel() {
   ClawPanel(verticalArrangement = Arrangement.spacedBy(ClawTheme.spacing.xxs)) {
     Text(text = nativeString("Blocked Apps"), style = ClawTheme.type.section, color = ClawTheme.colors.text)
     Text(
-      text = nativeString("OpenClaw can't see or control these apps: no notifications, no screen reading, not in the app list."),
+      text = nativeString("OpenClaw can't control these apps: no opening, dismissing or replying to their notifications, and no reading or tapping their screens. Their notifications still reach OpenClaw."),
       style = ClawTheme.type.body,
       color = ClawTheme.colors.textMuted,
     )
