@@ -1508,7 +1508,7 @@ private fun OpenClawHeader(pageLabel: String) {
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Text(
-      text = localizedWearUppercase(stringResource(R.string.app_name)),
+      text = localizedWearUppercase(stringResource(R.string.somark_app_name)),
       color = colors.text,
       fontSize = 16.sp,
       fontWeight = FontWeight.Bold,

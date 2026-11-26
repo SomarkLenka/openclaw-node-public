@@ -91,7 +91,9 @@ abstract class GenerateGatewayProtocol : Exec() {
 }
 
 val dnsjavaInetAddressResolverService = "META-INF/services/java.net.spi.InetAddressResolverProvider"
-val openClawAndroidApplicationId = "ai.openclaw.app"
+// Somark fork: distinct application id so it installs beside the Play build.
+val openClawAndroidApplicationId = "org.somark.app"
+val openClawAndroidNamespace = "ai.openclaw.app"
 val thirdPartyLicensesDir = rootProject.file("THIRD_PARTY_LICENSES")
 val openClawAndroidVersionDefaults = rootProject.extra["openClawAndroidVersionDefaults"] as Provider<Properties>
 
@@ -371,6 +373,8 @@ android {
 
   defaultConfig {
     applicationId = openClawAndroidApplicationId
+    // Somark: brand label generated outside the native i18n inventory.
+    resValue("string", "somark_app_name", "Somark")
     minSdk = 31
     targetSdk = 36
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -427,6 +431,7 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    resValues = true
   }
 
   androidResources {
@@ -521,7 +526,7 @@ androidComponents {
           "start",
           "-W",
           "-n",
-          "${variant.applicationId.get()}/$openClawAndroidApplicationId.MainActivity",
+          "${variant.applicationId.get()}/$openClawAndroidNamespace.MainActivity",
         )
       }
     }

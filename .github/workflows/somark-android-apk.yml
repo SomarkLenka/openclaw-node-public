@@ -1,0 +1,86 @@
+name: Somark Android APK
+
+# Builds the Somark (thirdParty flavor) APK on every push to a somark/* branch or main.
+# With the SOMARK_KEYSTORE_* secrets set it builds a signed release APK; without them it
+# builds a debug APK so the pipeline still proves the code compiles.
+
+on:
+  push:
+    branches:
+      - main
+      - "somark/**"
+    paths:
+      - "apps/android/**"
+      - ".github/workflows/somark-android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: somark-android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Somark APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node environment
+        uses: ./.github/actions/setup-node-env
+
+      - name: Setup Android toolchain
+        id: android-toolchain
+        uses: ./.github/actions/setup-android-toolchain
+        with:
+          install-native-deps: "true"
+
+      - name: Materialize signing keystore
+        id: signing
+        env:
+          SOMARK_KEYSTORE_BASE64: ${{ secrets.SOMARK_KEYSTORE_BASE64 }}
+        run: |
+          if [[ -z "${SOMARK_KEYSTORE_BASE64}" ]]; then
+            echo "signed=false" >> "${GITHUB_OUTPUT}"
+            echo "::warning::SOMARK_KEYSTORE_BASE64 is not set; building an unsigned debug APK."
+            exit 0
+          fi
+          keystore="${RUNNER_TEMP}/somark-release.jks"
+          echo "${SOMARK_KEYSTORE_BASE64}" | base64 --decode > "${keystore}"
+          echo "keystore=${keystore}" >> "${GITHUB_OUTPUT}"
+          echo "signed=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Build signed release APK
+        if: steps.signing.outputs.signed == 'true'
+        working-directory: apps/android
+        env:
+          JAVA_HOME: ${{ steps.android-toolchain.outputs.gradle-java-home }}
+          ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_STORE_FILE: ${{ steps.signing.outputs.keystore }}
+          ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_STORE_PASSWORD: ${{ secrets.SOMARK_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_KEY_ALIAS: ${{ secrets.SOMARK_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_KEY_PASSWORD: ${{ secrets.SOMARK_KEY_PASSWORD }}
+        run: |
+          built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          ./gradlew --no-daemon \
+            -PopenclawBuildCommit="${GITHUB_SHA}" \
+            -PopenclawBuildTimestamp="${built_at}" \
+            :app:assembleThirdPartyRelease
+
+      - name: Build debug APK
+        if: steps.signing.outputs.signed != 'true'
+        working-directory: apps/android
+        env:
+          JAVA_HOME: ${{ steps.android-toolchain.outputs.gradle-java-home }}
+        run: ./gradlew --no-daemon :app:assembleThirdPartyDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: somark-apk-${{ github.sha }}
+          path: apps/android/app/build/outputs/apk/thirdParty/**/*.apk
+          if-no-files-found: error
+          retention-days: 30
