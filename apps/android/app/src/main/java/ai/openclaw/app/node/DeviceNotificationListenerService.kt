@@ -40,7 +40,11 @@ internal fun isGatewayVisibleNotification(
 ): Boolean {
   val appPackage = appPackageName.trim()
   val notificationPackage = notificationPackageName?.trim().orEmpty()
-  return appPackage.isNotEmpty() && notificationPackage.isNotEmpty() && notificationPackage != appPackage
+  return appPackage.isNotEmpty() &&
+    notificationPackage.isNotEmpty() &&
+    notificationPackage != appPackage &&
+    // Somark: denied apps are invisible to every notification path (store, list, events, actions).
+    !ai.openclaw.app.somark.SomarkAppDenylist.isDenied(notificationPackage)
 }
 
 data class DeviceNotificationEntry(
@@ -204,6 +208,9 @@ class DeviceNotificationListenerService : NotificationListenerService() {
     DeviceNotificationStore.remove(key)
     rememberRecentPackage(removed.packageName)
     if (removed.packageName == packageName) {
+      return
+    }
+    if (!isGatewayVisibleNotification(packageName, removed.packageName)) {
       return
     }
     val packageName = removed.packageName.trim()

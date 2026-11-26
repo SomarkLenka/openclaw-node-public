@@ -1083,6 +1083,16 @@ class NodeRuntime internal constructor(
       },
       voiceWakeAvailable = ::isVoiceWakeCapabilityEnabled,
       somarkConnectionJournal = somarkConnectionJournal,
+      somarkCapabilities = { advertised ->
+        ai.openclaw.app.somark.SomarkCapabilityRegistry.handleInvoke(
+          context = appContext,
+          advertisedCommands = advertised,
+          inputs =
+            ai.openclaw.app.somark.SomarkPrivilegeInputs(
+              accessibilityConnected = SensitiveFeatureConfig.accessibilityControlEnabled && mobileUiHandler.isConnected.value,
+            ),
+        )
+      },
     )
 
   private val connectionManager: ConnectionManager =
@@ -1968,6 +1978,8 @@ class NodeRuntime internal constructor(
         ?: return false
     val packageName = payload["packageName"].asStringOrNull()?.trim().orEmpty()
     if (packageName.isEmpty()) return false
+    // Somark: an app denied after the event was queued is dropped before delivery.
+    if (ai.openclaw.app.somark.SomarkAppDenylist.isDenied(packageName)) return false
     val policy = prefs.getNotificationForwardingPolicy(appPackageName = appContext.packageName)
     if (event.gatewayId != null && event.gatewayId != prefs.gatewayRegistry.activeStableId.value) return false
     val eventSessionKey = payload["sessionKey"].asStringOrNull()?.trim()?.ifEmpty { null }

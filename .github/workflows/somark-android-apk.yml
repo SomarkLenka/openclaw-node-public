@@ -39,6 +39,15 @@ jobs:
         with:
           install-native-deps: "true"
 
+      - name: Somark unit tests
+        working-directory: apps/android
+        env:
+          JAVA_HOME: ${{ steps.android-toolchain.outputs.gradle-java-home }}
+        run: |
+          ./gradlew --no-daemon :app:testThirdPartyDebugUnitTest \
+            --tests 'ai.openclaw.app.somark.*' \
+            --tests 'ai.openclaw.app.node.InvokeDispatcherTest'
+
       - name: Materialize signing keystore
         id: signing
         env:

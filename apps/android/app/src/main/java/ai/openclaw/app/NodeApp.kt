@@ -135,6 +135,8 @@ class NodeApp : Application() {
 
   override fun onCreate() {
     super.onCreate()
+    // Somark: load the app denylist before any listener or handler can expose another app.
+    ai.openclaw.app.somark.SomarkAppDenylist.init(this)
     NativeStringResources.install(this)
     if (BuildConfig.DEBUG) {
       StrictMode.setThreadPolicy(

@@ -223,6 +223,11 @@ class AccessibilityActionExecutor internal constructor(
     }
   }
 
+  /** Drops the stored snapshot so no later action can target it (Somark: used for denied apps). */
+  fun forget() {
+    synchronized(generationLock) { generation.clear() }
+  }
+
   override fun close() {
     synchronized(generationLock) {
       if (closed) return
