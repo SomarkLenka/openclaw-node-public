@@ -65,6 +65,9 @@ object SomarkNotificationGate {
   /** Set by the node runtime. The gate only holds while the gateway can hear about it. */
   @Volatile var gatewayConnected: () -> Boolean = { false }
 
+  /** Set by the notification listener: drops a released key from notifications.list. */
+  @Volatile var onReleased: ((key: String) -> Unit)? = null
+
   /** Set together with the notification listener's event sink. */
   @Volatile var eventSink: ((event: String, payloadJson: String?) -> Unit)? = null
 
@@ -146,6 +149,7 @@ object SomarkNotificationGate {
         held.remove(key)
       } ?: return false
     mainHandler.removeCallbacks(entry.timeout)
+    runCatching { onReleased?.invoke(key) }
     var shown = false
     if (verdict != VERDICT_DROP) {
       shown = repost(context.applicationContext, entry, important = verdict == VERDICT_IMPORTANT)
@@ -233,6 +237,7 @@ object SomarkNotificationGate {
     prefs(context).edit { clear() }
     gatewayConnected = { false }
     eventSink = null
+    onReleased = null
   }
 
   private fun releaseAll(

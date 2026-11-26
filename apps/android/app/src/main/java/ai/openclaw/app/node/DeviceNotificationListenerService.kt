@@ -56,6 +56,8 @@ data class DeviceNotificationEntry(
   val postTimeMs: Long,
   val isOngoing: Boolean,
   val isClearable: Boolean,
+  // Somark: taken off the shade and waiting for Solen's verdict (somark.notifications.gate.release).
+  val somarkHeld: Boolean = false,
 )
 
 internal fun DeviceNotificationEntry.toSomarkCandidate(): SomarkTriageRules.Candidate =
@@ -82,6 +84,7 @@ internal fun DeviceNotificationEntry.toJsonObject(): JsonObject =
     subText?.let { put("subText", JsonPrimitive(it)) }
     category?.let { put("category", JsonPrimitive(it)) }
     channelId?.let { put("channelId", JsonPrimitive(it)) }
+    if (somarkHeld) put("somarkHeld", JsonPrimitive(true))
   }
 
 data class DeviceNotificationSnapshot(
@@ -181,6 +184,7 @@ class DeviceNotificationListenerService : NotificationListenerService() {
   override fun onListenerConnected() {
     super.onListenerConnected()
     activeService = this
+    SomarkNotificationGate.onReleased = { key -> DeviceNotificationStore.remove(key) }
     DeviceNotificationStore.setConnected(true)
     refreshActiveNotifications()
   }
@@ -218,10 +222,17 @@ class DeviceNotificationListenerService : NotificationListenerService() {
     }
     when (decision.disposition) {
       SomarkNotificationGate.Disposition.Pass -> DeviceNotificationStore.upsert(entry)
-      SomarkNotificationGate.Disposition.Dismiss -> somarkCancel(posted, "dismissed")
+      SomarkNotificationGate.Disposition.Dismiss -> if (!somarkCancel(posted, "dismissed")) DeviceNotificationStore.upsert(entry)
       SomarkNotificationGate.Disposition.Hold -> {
         SomarkNotificationGate.hold(applicationContext, entry.key, entry.packageName, posted.notification, entry.postTimeMs)
-        somarkCancel(posted, "held")
+        if (somarkCancel(posted, "held")) {
+          // Held notifications stay in notifications.list (flagged) so Solen's controller can judge them.
+          DeviceNotificationStore.upsert(entry.copy(somarkHeld = true))
+        } else {
+          // Android refused the cancel, so the original is still showing: forget the hold.
+          SomarkNotificationGate.release(applicationContext, entry.key, SomarkNotificationGate.VERDICT_DROP, by = "cancel-failed")
+          DeviceNotificationStore.upsert(entry)
+        }
       }
     }
     payload?.let { emitNotificationsChanged(it) }
@@ -230,11 +241,11 @@ class DeviceNotificationListenerService : NotificationListenerService() {
   private fun somarkCancel(
     sbn: StatusBarNotification,
     reason: String,
-  ) {
+  ): Boolean {
     if (somarkCancelled.size > 256) somarkCancelled.clear()
     somarkCancelled[sbn.key] = reason
     DeviceNotificationStore.remove(sbn.key)
-    runCatching { cancelNotification(sbn.key) }.onFailure { somarkCancelled.remove(sbn.key) }
+    return runCatching { cancelNotification(sbn.key) }.onFailure { somarkCancelled.remove(sbn.key) }.isSuccess
   }
 
   private fun forwardingAllows(notificationPackage: String): Boolean {
@@ -266,8 +277,8 @@ class DeviceNotificationListenerService : NotificationListenerService() {
     if (key.isEmpty()) {
       return
     }
-    DeviceNotificationStore.remove(key)
     val somarkReason = somarkCancelled.remove(key)
+    if (somarkReason != "held") DeviceNotificationStore.remove(key)
     rememberRecentPackage(removed.packageName)
     if (removed.packageName == packageName) {
       return

@@ -1,5 +1,7 @@
 package ai.openclaw.app.somark
 
+import ai.openclaw.app.node.DeviceNotificationEntry
+import ai.openclaw.app.node.toJsonObject
 import android.app.Notification
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -198,6 +200,24 @@ class SomarkPhase2Test {
     // Dismissing by the original key clears Somark's copy.
     assertTrue(SomarkNotificationGate.dismissByOriginalKey(context, "0|com.news.app|1|null|10001"))
     assertEquals(0, org.robolectric.Shadows.shadowOf(manager).allNotifications.size)
+  }
+
+  @Test
+  fun heldNotificationsAreListedWithAFlagAndLeaveTheListOnRelease() {
+    val entry =
+      DeviceNotificationEntry(
+        key = "k2", packageName = "com.news.app", title = "Brief", text = null, subText = null, category = null,
+        channelId = null, postTimeMs = 1L, isOngoing = false, isClearable = true, somarkHeld = true,
+      )
+    assertTrue(entry.toJsonObject()["somarkHeld"]!!.jsonPrimitive.boolean)
+    assertNull(entry.copy(somarkHeld = false).toJsonObject()["somarkHeld"])
+
+    val released = mutableListOf<String>()
+    SomarkNotificationGate.onReleased = { released += it }
+    val original = Notification.Builder(context, "any").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Brief").build()
+    SomarkNotificationGate.hold(context, "k2", "com.news.app", original, 1L)
+    assertTrue(SomarkNotificationGate.dismissByOriginalKey(context, "k2"))
+    assertEquals(listOf("k2"), released)
   }
 
   @Test
