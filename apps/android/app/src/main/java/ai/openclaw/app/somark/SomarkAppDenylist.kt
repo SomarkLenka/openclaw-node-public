@@ -50,10 +50,11 @@ object SomarkAppDenylist {
     context: Context,
     packageNames: Collection<String>,
   ) {
-    init(context)
     synchronized(lock) {
+      val store = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      prefs = store
       val clean = packageNames.mapNotNull(::normalize).toSortedSet()
-      prefs?.edit()?.putStringSet(KEY_PACKAGES, clean)?.commit()
+      store.edit().putStringSet(KEY_PACKAGES, clean).commit()
       publish(clean)
     }
   }
