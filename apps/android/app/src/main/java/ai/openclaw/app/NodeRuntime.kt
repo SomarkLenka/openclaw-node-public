@@ -1093,6 +1093,24 @@ class NodeRuntime internal constructor(
             ),
         )
       },
+      somarkCommands =
+        mapOf(
+          ai.openclaw.app.somark.SomarkTriageRulesStore.SET_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkTriageRulesStore.handleSet(appContext, params)
+          },
+          ai.openclaw.app.somark.SomarkTriageRulesStore.GET_COMMAND to { _ ->
+            ai.openclaw.app.somark.SomarkTriageRulesStore.handleGet(appContext)
+          },
+          ai.openclaw.app.somark.SomarkNotificationGate.SET_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkNotificationGate.handleSet(appContext, params)
+          },
+          ai.openclaw.app.somark.SomarkNotificationGate.GET_COMMAND to { _ ->
+            ai.openclaw.app.somark.SomarkNotificationGate.handleGet(appContext)
+          },
+          ai.openclaw.app.somark.SomarkNotificationGate.RELEASE_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkNotificationGate.handleRelease(appContext, params)
+          },
+        ),
     )
 
   private val connectionManager: ConnectionManager =
@@ -1990,6 +2008,7 @@ class NodeRuntime internal constructor(
   init {
     if (mode == NodeRuntimeMode.Live) {
       scope.launch { notificationOutbox.deliver() }
+      ai.openclaw.app.somark.SomarkNotificationGate.gatewayConnected = { gatewayConnectionDisplay.value.isConnected }
       DeviceNotificationListenerService.setNodeEventSink { event, payloadJson ->
         notificationOutbox.enqueue(
           PendingNotificationNodeEvent(

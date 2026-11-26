@@ -4,6 +4,8 @@ import ai.openclaw.app.NotificationBurstLimiter
 import ai.openclaw.app.SecurePrefs
 import ai.openclaw.app.allowsPackage
 import ai.openclaw.app.isWithinQuietHours
+import ai.openclaw.app.somark.SomarkNotificationGate
+import ai.openclaw.app.somark.SomarkTriageRules
 import ai.openclaw.app.takeUtf16Safe
 import android.app.Notification
 import android.app.NotificationManager
@@ -55,6 +57,18 @@ data class DeviceNotificationEntry(
   val isOngoing: Boolean,
   val isClearable: Boolean,
 )
+
+internal fun DeviceNotificationEntry.toSomarkCandidate(): SomarkTriageRules.Candidate =
+  SomarkTriageRules.Candidate(
+    packageName = packageName,
+    channelId = channelId,
+    category = category,
+    title = title,
+    text = text,
+    subText = subText,
+    isClearable = isClearable,
+    isOngoing = isOngoing,
+  )
 
 internal fun DeviceNotificationEntry.toJsonObject(): JsonObject =
   buildJsonObject {
@@ -161,6 +175,9 @@ class DeviceNotificationListenerService : NotificationListenerService() {
   private val securePrefs by lazy { SecurePrefs(applicationContext) }
   private val forwardingLimiter = NotificationBurstLimiter()
 
+  // Somark: keys this service cancelled itself, so the removal event can say why.
+  private val somarkCancelled = java.util.concurrent.ConcurrentHashMap<String, String>()
+
   override fun onListenerConnected() {
     super.onListenerConnected()
     activeService = this
@@ -188,11 +205,60 @@ class DeviceNotificationListenerService : NotificationListenerService() {
     val posted = sbn ?: return
     if (!isGatewayVisibleNotification(packageName, posted.packageName)) return
     val entry = posted.toEntry()
-    DeviceNotificationStore.upsert(entry)
     rememberRecentPackage(entry.packageName)
-    val payload = notificationChangedPayload(entry) ?: return
-    emitNotificationsChanged(payload)
+    // Somark: dismiss known promos at once, and hold the rest out of sight until Solen decides.
+    var decision =
+      runCatching {
+        SomarkNotificationGate.decide(applicationContext, entry.toSomarkCandidate(), forwardingAllows(entry.packageName))
+      }.getOrDefault(SomarkNotificationGate.Decision(SomarkNotificationGate.Disposition.Pass))
+    var payload = notificationChangedPayload(entry, somark = decision.toPayload(applicationContext))
+    if (payload == null && decision.disposition != SomarkNotificationGate.Disposition.Pass) {
+      // Solen would never hear about it (burst limit), so leave it where it is.
+      decision = SomarkNotificationGate.Decision(SomarkNotificationGate.Disposition.Pass)
+      payload = null
+    }
+    when (decision.disposition) {
+      SomarkNotificationGate.Disposition.Pass -> DeviceNotificationStore.upsert(entry)
+      SomarkNotificationGate.Disposition.Dismiss -> somarkCancel(posted, "dismissed")
+      SomarkNotificationGate.Disposition.Hold -> {
+        SomarkNotificationGate.hold(applicationContext, entry.key, entry.packageName, posted.notification, entry.postTimeMs)
+        somarkCancel(posted, "held")
+      }
+    }
+    payload?.let { emitNotificationsChanged(it) }
   }
+
+  private fun somarkCancel(
+    sbn: StatusBarNotification,
+    reason: String,
+  ) {
+    if (somarkCancelled.size > 256) somarkCancelled.clear()
+    somarkCancelled[sbn.key] = reason
+    DeviceNotificationStore.remove(sbn.key)
+    runCatching { cancelNotification(sbn.key) }.onFailure { somarkCancelled.remove(sbn.key) }
+  }
+
+  private fun forwardingAllows(notificationPackage: String): Boolean {
+    val normalized = notificationPackage.trim()
+    if (normalized.isEmpty()) return false
+    val policy = securePrefs.getNotificationForwardingPolicy(appPackageName = this.packageName)
+    return policy.enabled && policy.allowsPackage(normalized) && !policy.isWithinQuietHours(nowEpochMs = System.currentTimeMillis())
+  }
+
+  private fun SomarkNotificationGate.Decision.toPayload(context: Context): JsonObject? =
+    when (disposition) {
+      SomarkNotificationGate.Disposition.Pass -> null
+      SomarkNotificationGate.Disposition.Dismiss ->
+        buildJsonObject {
+          put("gate", JsonPrimitive("dismissed"))
+          rule?.let { put("rule", JsonPrimitive(it)) }
+        }
+      SomarkNotificationGate.Disposition.Hold ->
+        buildJsonObject {
+          put("gate", JsonPrimitive("held"))
+          put("holdTimeoutMs", JsonPrimitive(SomarkNotificationGate.holdTimeoutMs(context)))
+        }
+    }
 
   override fun onNotificationRemoved(sbn: StatusBarNotification?) {
     super.onNotificationRemoved(sbn)
@@ -202,6 +268,7 @@ class DeviceNotificationListenerService : NotificationListenerService() {
       return
     }
     DeviceNotificationStore.remove(key)
+    val somarkReason = somarkCancelled.remove(key)
     rememberRecentPackage(removed.packageName)
     if (removed.packageName == packageName) {
       return
@@ -223,6 +290,7 @@ class DeviceNotificationListenerService : NotificationListenerService() {
             isClearable = removed.isClearable,
           ),
         change = "removed",
+        somark = somarkReason?.let { buildJsonObject { put("gate", JsonPrimitive(it)) } },
       ) ?: return
     emitNotificationsChanged(payload)
   }
@@ -230,6 +298,7 @@ class DeviceNotificationListenerService : NotificationListenerService() {
   private fun notificationChangedPayload(
     entry: DeviceNotificationEntry,
     change: String = "posted",
+    somark: JsonObject? = null,
   ): String? {
     val normalizedPackage = entry.packageName.trim()
     if (normalizedPackage.isEmpty()) {
@@ -263,6 +332,7 @@ class DeviceNotificationListenerService : NotificationListenerService() {
       entry.subText?.let { put("subText", JsonPrimitive(it)) }
       entry.category?.let { put("category", JsonPrimitive(it)) }
       entry.channelId?.let { put("channelId", JsonPrimitive(it)) }
+      somark?.let { put("somark", it) }
     }.toString()
   }
 
@@ -313,6 +383,7 @@ class DeviceNotificationListenerService : NotificationListenerService() {
 
     fun setNodeEventSink(sink: ((event: String, payloadJson: String?) -> Unit)?) {
       nodeEventSink = sink
+      SomarkNotificationGate.eventSink = sink
     }
 
     private fun recentPackagesPrefs(context: Context) = context.applicationContext.getSharedPreferences("openclaw.secure", Context.MODE_PRIVATE)
@@ -395,7 +466,12 @@ class DeviceNotificationListenerService : NotificationListenerService() {
           it.key == request.key &&
             isGatewayVisibleNotification(packageName, it.packageName)
         }
-        ?: return notificationActionError("NOTIFICATION_NOT_FOUND", "notification key not found")
+        ?: return if (request.kind == NotificationActionKind.Dismiss && SomarkNotificationGate.dismissByOriginalKey(this, request.key)) {
+          // Somark held or reposted it; dismissing by the original key clears Somark's copy.
+          NotificationActionResult(ok = true)
+        } else {
+          notificationActionError("NOTIFICATION_NOT_FOUND", "notification key not found")
+        }
     // Somark: blocked apps' notifications can be read but never opened, dismissed or replied to.
     if (ai.openclaw.app.somark.SomarkAppDenylist.isDenied(sbn.packageName)) {
       return notificationActionError("APP_BLOCKED", "this app is blocked from OpenClaw control on this phone")
