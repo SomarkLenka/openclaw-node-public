@@ -5342,6 +5342,8 @@
     {"path":"apps/macos/Sources/OpenClaw/StatusMenuSummaries.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.87ac20e5e5f0e148","source":"in %lldh"},
     {"path":"apps/macos/Sources/OpenClaw/StatusMenuSummaries.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.029bfa9d4ffe6f8f","source":"in %lldm"},
     {"path":"apps/macos/Sources/OpenClaw/StatusMenuSummaries.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.11086ab9817a23b3","source":"in <1m"},
+    {"path":"apps/android/app/src/main/java/ai/openclaw/app/somark/SomarkNotificationGate.kt","kind":"ui-call","surface":"android","id":"native.android.6783640448a0ee68","source":"Approved by Solen"},
+    {"path":"apps/android/app/src/main/java/ai/openclaw/app/somark/SomarkNotificationGate.kt","kind":"ui-call","surface":"android","id":"native.android.d21d1401168e385f","source":"Important (approved by Solen)"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/ui/SkillsSettingsScreen.kt","kind":"ui-call","surface":"android","id":"native.android.440c7aea9562a691","source":"$count missing items"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/ui/SkillsSettingsScreen.kt","kind":"ui-call","surface":"android","id":"native.android.7f9c7a143008eabc","source":"1 missing item"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/ui/SkillsSettingsScreen.kt","kind":"ui-call","surface":"android","id":"native.android.a15e4be15d52fcee","source":"All"},
