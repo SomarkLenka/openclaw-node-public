@@ -1083,6 +1083,16 @@ class NodeRuntime internal constructor(
       },
       voiceWakeAvailable = ::isVoiceWakeCapabilityEnabled,
       somarkConnectionJournal = somarkConnectionJournal,
+      somarkCapabilities = { advertised ->
+        ai.openclaw.app.somark.SomarkCapabilityRegistry.handleInvoke(
+          context = appContext,
+          advertisedCommands = advertised,
+          inputs =
+            ai.openclaw.app.somark.SomarkPrivilegeInputs(
+              accessibilityConnected = SensitiveFeatureConfig.accessibilityControlEnabled && mobileUiHandler.isConnected.value,
+            ),
+        )
+      },
     )
 
   private val connectionManager: ConnectionManager =

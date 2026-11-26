@@ -47,6 +47,7 @@ class InvokeDispatcher(
   mobileUiAvailable: () -> Boolean,
   private val voiceWakeAvailable: () -> Boolean,
   somarkConnectionJournal: ai.openclaw.app.somark.SomarkConnectionJournal? = null,
+  somarkCapabilities: ((advertisedCommands: List<String>) -> GatewaySession.InvokeResult)? = null,
 ) {
   private class CommandGate(
     val isAvailable: () -> Boolean,
@@ -125,6 +126,9 @@ class InvokeDispatcher(
       *listOfNotNull(
         somarkConnectionJournal?.let { journal ->
           Command(ai.openclaw.app.somark.SomarkConnectionJournal.HISTORY_COMMAND, { journal.handleHistoryInvoke() })
+        },
+        somarkCapabilities?.let { describe ->
+          Command(ai.openclaw.app.somark.SomarkCapabilityRegistry.COMMAND, { describe(buildInvokeCommands()) })
         },
       ).toTypedArray(),
       Command("debug.ed25519", { debugHandler.handleEd25519() }, debugGate),

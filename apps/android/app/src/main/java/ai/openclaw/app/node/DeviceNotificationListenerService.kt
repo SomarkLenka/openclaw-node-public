@@ -396,6 +396,10 @@ class DeviceNotificationListenerService : NotificationListenerService() {
             isGatewayVisibleNotification(packageName, it.packageName)
         }
         ?: return notificationActionError("NOTIFICATION_NOT_FOUND", "notification key not found")
+    // Somark: blocked apps' notifications can be read but never opened, dismissed or replied to.
+    if (ai.openclaw.app.somark.SomarkAppDenylist.isDenied(sbn.packageName)) {
+      return notificationActionError("APP_BLOCKED", "this app is blocked from OpenClaw control on this phone")
+    }
     if (actionRequiresClearableNotification(request.kind) && !sbn.isClearable) {
       return notificationActionError("NOTIFICATION_NOT_CLEARABLE", "notification is ongoing or protected")
     }

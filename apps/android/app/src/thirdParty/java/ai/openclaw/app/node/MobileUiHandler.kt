@@ -46,7 +46,15 @@ class MobileUiHandler {
   ): GatewaySession.InvokeResult =
     invokeMutex.withLock {
       try {
-        GatewaySession.InvokeResult.ok(mobileUiSnapshotJson(executor.observe()))
+        // Somark: never capture a denied app's screen. Checked before and after the capture,
+        // because the foreground app can change while the snapshot is taken.
+        if (isForegroundAppDenied()) return@withLock somarkDeniedError()
+        val snapshot = executor.observe()
+        if (ai.openclaw.app.somark.SomarkAppDenylist.isDenied(snapshot.packageName) || isForegroundAppDenied()) {
+          executor.forget()
+          return@withLock somarkDeniedError()
+        }
+        GatewaySession.InvokeResult.ok(mobileUiSnapshotJson(snapshot))
       } catch (error: AccessibilityServiceDisabledException) {
         nodeInvokeError("SERVICE_DISABLED", error.message ?: "accessibility service is disabled")
       } catch (error: CancellationException) {
@@ -61,6 +69,8 @@ class MobileUiHandler {
       val request =
         parseMobileUiActRequest(paramsJson)
           ?: return@withLock nodeInvokeError("INVALID_REQUEST", "expected {snapshotId,action:{type,...}}")
+      // Somark: no action of any kind while a denied app is in the foreground.
+      if (isForegroundAppDenied()) return@withLock somarkDeniedError()
       try {
         GatewaySession.InvokeResult.ok(actionResultJson(executor.act(request.snapshotId, request.action)))
       } catch (error: CancellationException) {
@@ -69,6 +79,12 @@ class MobileUiHandler {
         nodeInvokeError("MOBILE_UI_ACT_FAILED", error.message ?: "action failed")
       }
     }
+
+  private fun isForegroundAppDenied(): Boolean =
+    ai.openclaw.app.somark.SomarkAppDenylist.isDenied(OpenClawAccessibilityService.instance?.foregroundPackageName())
+
+  private fun somarkDeniedError(): GatewaySession.InvokeResult =
+    nodeInvokeError("APP_BLOCKED", "the app on screen is blocked from OpenClaw on this phone")
 }
 
 internal fun mobileUiSnapshotJson(snapshot: MobileUiSnapshot): String =
