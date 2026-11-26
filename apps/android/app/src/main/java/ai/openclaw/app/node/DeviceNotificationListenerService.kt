@@ -211,11 +211,10 @@ class DeviceNotificationListenerService : NotificationListenerService() {
       runCatching {
         SomarkNotificationGate.decide(applicationContext, entry.toSomarkCandidate(), forwardingAllows(entry.packageName))
       }.getOrDefault(SomarkNotificationGate.Decision(SomarkNotificationGate.Disposition.Pass))
-    var payload = notificationChangedPayload(entry, somark = decision.toPayload(applicationContext))
+    val payload = notificationChangedPayload(entry, somark = decision.toPayload(applicationContext))
     if (payload == null && decision.disposition != SomarkNotificationGate.Disposition.Pass) {
       // Solen would never hear about it (burst limit), so leave it where it is.
       decision = SomarkNotificationGate.Decision(SomarkNotificationGate.Disposition.Pass)
-      payload = null
     }
     when (decision.disposition) {
       SomarkNotificationGate.Disposition.Pass -> DeviceNotificationStore.upsert(entry)

@@ -74,6 +74,7 @@ class SomarkPhase2Test {
     SomarkTriageRulesStore.resetForTest()
     context.filesDir.resolve("somark-triage-rules.json").delete()
     SomarkNotificationGate.resetForTest(context)
+    SomarkNotificationStyles.resetForTest(context)
     SomarkAppDenylist.replace(context, emptyList())
   }
 
@@ -183,7 +184,8 @@ class SomarkPhase2Test {
     val manager = context.getSystemService(android.app.NotificationManager::class.java)
     val shown = org.robolectric.Shadows.shadowOf(manager).allNotifications
     assertEquals(1, shown.size)
-    assertEquals(SomarkNotificationGate.CHANNEL_IMPORTANT, shown.single().channelId)
+    val important = SomarkNotificationStyles.style(context, SomarkNotificationStyles.IMPORTANT)!!
+    assertEquals(SomarkNotificationStyles.channelId(important), shown.single().channelId)
     assertEquals("Morning brief", shown.single().extras.getCharSequence(Notification.EXTRA_TITLE).toString())
 
     val released = events.single()

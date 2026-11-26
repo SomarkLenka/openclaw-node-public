@@ -2,10 +2,8 @@ package ai.openclaw.app.somark
 
 import ai.openclaw.app.R
 import ai.openclaw.app.gateway.GatewaySession
-import ai.openclaw.app.i18n.nativeString
 import ai.openclaw.app.node.nodeInvokeError
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -31,8 +29,9 @@ import kotlinx.serialization.json.put
  * When the gate is on, every notification Solen is allowed to judge is taken off the shade the
  * moment it arrives (it may still buzz or flash once, since Android alerts before listeners hear
  * about it). Solen's event still goes to the gateway with `somark.gate = "held"`. Solen answers
- * with `somark.notifications.gate.release`, and Somark reposts the ones it approves under its own
- * channels: "important" alerts, "show" lands quietly in the shade, "drop" stays gone.
+ * with `somark.notifications.gate.release`, and Somark reposts the ones it approves in its own
+ * styles: "important" uses the Important style, "show" the Approved style (quiet by default),
+ * "drop" stays gone.
  *
  * It fails open: nothing is held while the gateway is offline, without Solen's rules, or when
  * Somark can't post notifications, and a held notification is reposted quietly if Solen has not
@@ -55,9 +54,6 @@ object SomarkNotificationGate {
   private const val MAX_HELD = 64
   private const val MAX_REPOSTED = 128
   private const val REPOST_ID = 1
-
-  internal const val CHANNEL_IMPORTANT = "somark_gate_important"
-  internal const val CHANNEL_SHOW = "somark_gate_show"
 
   private const val PREFS = "somark.notification_gate"
   private const val PREF_ENABLED = "enabled"
@@ -263,28 +259,8 @@ object SomarkNotificationGate {
   private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
   private fun canRepost(context: Context): Boolean {
-    val manager = context.getSystemService(NotificationManager::class.java) ?: return false
-    if (!manager.areNotificationsEnabled()) return false
-    ensureChannels(context, manager)
-    val channel = manager.getNotificationChannel(CHANNEL_SHOW) ?: return false
-    return channel.importance != NotificationManager.IMPORTANCE_NONE
-  }
-
-  private fun ensureChannels(
-    context: Context,
-    manager: NotificationManager,
-  ) {
-    if (manager.getNotificationChannel(CHANNEL_IMPORTANT) == null) {
-      manager.createNotificationChannel(
-        NotificationChannel(CHANNEL_IMPORTANT, nativeString("Important (approved by Solen)"), NotificationManager.IMPORTANCE_HIGH),
-      )
-    }
-    if (manager.getNotificationChannel(CHANNEL_SHOW) == null) {
-      // The original already alerted once, so approved-but-ordinary ones arrive quietly.
-      manager.createNotificationChannel(
-        NotificationChannel(CHANNEL_SHOW, nativeString("Approved by Solen"), NotificationManager.IMPORTANCE_LOW),
-      )
-    }
+    val style = SomarkNotificationStyles.style(context, SomarkNotificationStyles.APPROVED) ?: return false
+    return SomarkNotificationStyles.canPost(context, style)
   }
 
   private fun repost(
@@ -294,7 +270,6 @@ object SomarkNotificationGate {
   ): Boolean =
     runCatching {
       val manager = context.getSystemService(NotificationManager::class.java) ?: return false
-      ensureChannels(context, manager)
       manager.notify(entry.key, REPOST_ID, buildRepost(context, entry, important))
       synchronized(this) {
         reposted.remove(entry.key)
@@ -322,9 +297,14 @@ object SomarkNotificationGate {
         val pm = context.packageManager
         pm.getApplicationLabel(pm.getApplicationInfo(entry.packageName, 0)).toString()
       }.getOrNull() ?: entry.packageName
+    // Styles are set in Settings › Notifications: "important" for Solen's important verdicts,
+    // "approved" for the ordinary ones.
+    val style =
+      SomarkNotificationStyles.style(context, if (important) SomarkNotificationStyles.IMPORTANT else SomarkNotificationStyles.APPROVED)
+        ?: error("missing notification style")
     val builder =
       Notification
-        .Builder(context, if (important) CHANNEL_IMPORTANT else CHANNEL_SHOW)
+        .Builder(context, SomarkNotificationStyles.ensureChannel(context, style))
         .setSmallIcon(R.mipmap.ic_launcher)
         .setContentTitle(title ?: appLabel)
         .setSubText(appLabel)
@@ -335,7 +315,7 @@ object SomarkNotificationGate {
         .setGroup("somark-gate:${entry.packageName}")
     text?.let {
       builder.setContentText(it)
-      builder.setStyle(Notification.BigTextStyle().bigText(it))
+      SomarkNotificationStyles.applyLayout(builder, style, it)
     }
     original.category?.let(builder::setCategory)
     original.contentIntent?.let(builder::setContentIntent)

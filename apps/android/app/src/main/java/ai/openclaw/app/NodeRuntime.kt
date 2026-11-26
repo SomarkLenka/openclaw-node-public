@@ -1110,6 +1110,12 @@ class NodeRuntime internal constructor(
           ai.openclaw.app.somark.SomarkNotificationGate.RELEASE_COMMAND to { params ->
             ai.openclaw.app.somark.SomarkNotificationGate.handleRelease(appContext, params)
           },
+          ai.openclaw.app.somark.SomarkNotificationStyles.GET_COMMAND to { _ ->
+            ai.openclaw.app.somark.SomarkNotificationStyles.handleGet(appContext)
+          },
+          ai.openclaw.app.somark.SomarkNotificationStyles.SET_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkNotificationStyles.handleSet(appContext, params)
+          },
         ),
     )
 

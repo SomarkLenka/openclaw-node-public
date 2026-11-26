@@ -1096,6 +1096,7 @@ private fun NotificationSettingsScreen(
         )
       },
     )
+    SomarkNotificationStylesPanel()
   }
 }
 
