@@ -187,6 +187,7 @@ class MainActivity : AppCompatActivity() {
         },
         startNodeService = {
           NodeForegroundService.start(this@MainActivity)
+          ai.openclaw.app.somark.SomarkBatteryOptimization.requestIfNeeded(this@MainActivity)
         },
       )
     }

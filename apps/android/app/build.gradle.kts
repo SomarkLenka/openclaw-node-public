@@ -91,7 +91,9 @@ abstract class GenerateGatewayProtocol : Exec() {
 }
 
 val dnsjavaInetAddressResolverService = "META-INF/services/java.net.spi.InetAddressResolverProvider"
-val openClawAndroidApplicationId = "ai.openclaw.app"
+// Somark fork: distinct application id so it installs beside the Play build.
+val openClawAndroidApplicationId = "org.somark.app"
+val openClawAndroidNamespace = "ai.openclaw.app"
 val thirdPartyLicensesDir = rootProject.file("THIRD_PARTY_LICENSES")
 val openClawAndroidVersionDefaults = rootProject.extra["openClawAndroidVersionDefaults"] as Provider<Properties>
 
@@ -521,7 +523,7 @@ androidComponents {
           "start",
           "-W",
           "-n",
-          "${variant.applicationId.get()}/$openClawAndroidApplicationId.MainActivity",
+          "${variant.applicationId.get()}/$openClawAndroidNamespace.MainActivity",
         )
       }
     }
