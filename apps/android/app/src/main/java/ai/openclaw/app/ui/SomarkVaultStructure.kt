@@ -30,7 +30,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -84,7 +83,6 @@ private val kindColors =
 private fun kindColor(kind: String): Color = kindColors[kind] ?: Color(0xFFD9D4C8)
 
 /** The whole vault as a network, like the web Graph view: tap a node to inspect, pinch and drag to explore. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VaultGraphView(
   api: SomarkVaultApi,
@@ -458,7 +456,6 @@ internal fun VaultEntryPicker(
 }
 
 /** Add a typed relationship from this page (depends_on, supports, ...). Direction matters. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VaultRelationDialog(
   api: SomarkVaultApi,

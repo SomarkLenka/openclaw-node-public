@@ -28,7 +28,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -184,7 +183,6 @@ internal fun SomarkVaultScreen(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VaultHome(
   api: SomarkVaultApi,
@@ -427,7 +425,6 @@ private fun VaultEntryRow(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VaultTaskCard(
   task: SomarkEntry,
@@ -466,7 +463,6 @@ internal fun vaultMarkdown(content: String): String =
     "**$label**"
   }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VaultPage(
   api: SomarkVaultApi,
@@ -670,7 +666,6 @@ private fun VaultLinkRow(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VaultEditor(
   api: SomarkVaultApi,
@@ -808,7 +803,6 @@ private fun VaultEditor(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VaultChoice(
   label: String,

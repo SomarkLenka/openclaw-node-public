@@ -481,6 +481,7 @@ internal class SomarkVaultApi(
       val error = (obj?.get("error") as? JsonPrimitive)?.contentOrNull
       val hint = (obj?.get("hint") as? JsonPrimitive)?.contentOrNull
       val details = (obj?.get("details") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+      val currentRevision = (obj?.get("current_revision") as? JsonPrimitive)?.intOrNull
       return when {
         code in 300..399 || code == 401 || (code == 403 && obj == null) ->
           SomarkVaultException(
@@ -497,7 +498,7 @@ internal class SomarkVaultApi(
           SomarkVaultException(
             SomarkVaultException.Kind.Conflict,
             "Someone else changed this page since you opened it.",
-            currentRevision = (obj?.get("current_revision") as? JsonPrimitive)?.intOrNull,
+            currentRevision = currentRevision,
           )
         code == 409 || code == 422 || code == 400 ->
           SomarkVaultException(SomarkVaultException.Kind.Invalid, details.joinToString("; ").ifEmpty { hint ?: error ?: "somark.org rejected the change." })
