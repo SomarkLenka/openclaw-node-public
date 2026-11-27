@@ -1,7 +1,6 @@
 package ai.openclaw.app.somark
 
 import ai.openclaw.app.NodeForegroundService
-import ai.openclaw.app.R
 import ai.openclaw.app.gateway.GatewaySession
 import ai.openclaw.app.i18n.nativeString
 import ai.openclaw.app.mainActivityPendingIntent
@@ -282,7 +281,7 @@ internal object SomarkCalls {
       val notification =
         NotificationCompat
           .Builder(app, RING_CHANNEL_ID)
-          .setSmallIcon(R.mipmap.ic_launcher)
+          .setSmallIcon(SomarkIcons.smallIcon(app))
           .setContentTitle(nativeString("\$agent is calling", label))
           .setContentText(reason ?: nativeString("Somark call"))
           .setCategory(NotificationCompat.CATEGORY_CALL)

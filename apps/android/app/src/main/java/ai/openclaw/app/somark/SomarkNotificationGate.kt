@@ -1,6 +1,5 @@
 package ai.openclaw.app.somark
 
-import ai.openclaw.app.R
 import ai.openclaw.app.gateway.GatewaySession
 import ai.openclaw.app.node.nodeInvokeError
 import android.app.Notification
@@ -310,7 +309,7 @@ object SomarkNotificationGate {
     val builder =
       Notification
         .Builder(context, SomarkNotificationStyles.ensureChannel(context, style))
-        .setSmallIcon(R.mipmap.ic_launcher)
+        .setSmallIcon(SomarkIcons.smallIcon(context))
         .setContentTitle(title ?: appLabel)
         .setSubText(appLabel)
         .setWhen(entry.postTimeMs)

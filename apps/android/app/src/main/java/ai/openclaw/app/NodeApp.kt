@@ -138,6 +138,8 @@ class NodeApp : Application() {
     // Somark: load the app denylist before any listener or handler can expose another app.
     ai.openclaw.app.somark.SomarkAppDenylist.init(this)
     NativeStringResources.install(this)
+    // Somark: selectable launcher and status-bar icons, swapped by events.
+    ai.openclaw.app.somark.SomarkIcons.install(this)
     if (BuildConfig.DEBUG) {
       StrictMode.setThreadPolicy(
         StrictMode.ThreadPolicy

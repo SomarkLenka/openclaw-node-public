@@ -298,7 +298,7 @@ object SomarkNotificationStyles {
       val builder =
         NotificationCompat
           .Builder(context, ensureChannel(context, style))
-          .setSmallIcon(R.mipmap.ic_launcher)
+          .setSmallIcon(SomarkIcons.smallIcon(context))
           .setContentTitle(displayName(style))
           .setContentText(text.lineSequence().first())
           .setAutoCancel(true)

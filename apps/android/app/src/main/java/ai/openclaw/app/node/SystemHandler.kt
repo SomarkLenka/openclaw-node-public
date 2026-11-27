@@ -123,7 +123,7 @@ internal fun buildSystemNotification(
 ): Notification =
   NotificationCompat
     .Builder(appContext, channelId)
-    .setSmallIcon(android.R.drawable.ic_dialog_info)
+    .setSmallIcon(ai.openclaw.app.somark.SomarkIcons.smallIcon(appContext))
     .setContentTitle(request.title)
     .setContentText(request.body)
     .setStyle(NotificationCompat.BigTextStyle().bigText(request.body))
@@ -142,7 +142,7 @@ internal fun buildStyledSystemNotification(
   val builder =
     NotificationCompat
       .Builder(appContext, SomarkNotificationStyles.ensureChannel(appContext, style))
-      .setSmallIcon(android.R.drawable.ic_dialog_info)
+      .setSmallIcon(ai.openclaw.app.somark.SomarkIcons.smallIcon(appContext))
       .setContentTitle(request.title)
       .setContentText(request.body.lineSequence().firstOrNull { it.isNotBlank() } ?: request.body)
       .setContentIntent(mainActivityPendingIntent(appContext, NOTIFICATION_CONTENT_REQUEST_CODE))
