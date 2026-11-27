@@ -249,7 +249,7 @@ internal object SomarkUpdater {
   private fun ensureChannel(context: Context) {
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     manager.createNotificationChannel(
-      NotificationChannel(CHANNEL_ID, nativeString("App updates"), NotificationManager.IMPORTANCE_DEFAULT).apply {
+      NotificationChannel(CHANNEL_ID, nativeString("App updates"), NotificationManager.IMPORTANCE_LOW).apply {
         description = nativeString("New Somark versions from somark.org")
       },
     )
