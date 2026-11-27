@@ -120,6 +120,10 @@ jobs:
 
       - name: Publish to somark.org/builds
         if: steps.signing.outputs.signed == 'true'
+        # Publishing is best effort: an upload problem must never fail the build, whose
+        # signed APK is already saved as the workflow artifact above.
+        continue-on-error: true
+        timeout-minutes: 8
         env:
           UPLOAD_CLIENT_ID: ${{ secrets.SOMARK_UPLOAD_CLIENT_ID }}
           UPLOAD_CLIENT_SECRET: ${{ secrets.SOMARK_UPLOAD_CLIENT_SECRET }}
@@ -136,7 +140,7 @@ jobs:
           shopt -s nullglob
           apks=(apps/android/app/build/outputs/apk/thirdParty/release/*.apk)
           if [[ ${#apks[@]} -ne 1 ]]; then
-            echo "::error::Expected one release APK, found ${#apks[@]}."
+            echo "::warning::Expected one release APK, found ${#apks[@]}."
             exit 1
           fi
           apk="${apks[0]}"
@@ -144,7 +148,23 @@ jobs:
           version="$(sed -nE 's/^openclaw-(.+)-thirdParty-release\.apk$/\1/p' <<< "${file}")"
           sha="$(sha256sum "${apk}" | cut -d' ' -f1)"
           query="file=$(jq -rn --arg v "${file}" '$v|@uri')&version=$(jq -rn --arg v "${version}" '$v|@uri')&commit=${GITHUB_SHA}&ref=$(jq -rn --arg v "${REF_NAME}" '$v|@uri')&run_url=$(jq -rn --arg v "${RUN_URL}" '$v|@uri')"
-          response="$(curl -sS --fail-with-body --retry 3 --retry-all-errors --max-time 600 \
+          # Preflight: prove Cloudflare Access lets this service token through to the Worker
+          # before sending the APK, so a policy problem fails in seconds with a readable status.
+          pre_status="$(curl -sS -o preflight.json -w '%{http_code}' --max-time 30 \
+            -H "CF-Access-Client-Id: ${client_id}" \
+            -H "CF-Access-Client-Secret: ${client_secret}" \
+            https://api.somark.org/api/whoami || true)"
+          echo "whoami preflight: HTTP ${pre_status}"
+          if [[ "${pre_status}" != "200" ]]; then
+            head -c 600 preflight.json || true; echo
+            echo "::warning::api.somark.org refused the somark-ci service token (HTTP ${pre_status}). Add it to the api.somark.org Access application's Service Auth policy."
+            exit 1
+          fi
+          jq -c . preflight.json
+          echo "APK: ${file}, $(stat -c %s "${apk}") bytes"
+          response="$(curl -sS --fail-with-body --retry 2 --retry-all-errors --max-time 300 \
+            --speed-limit 20000 --speed-time 60 \
+            -H "Expect:" \
             -X PUT "https://api.somark.org/api/builds?${query}" \
             -H "CF-Access-Client-Id: ${client_id}" \
             -H "CF-Access-Client-Secret: ${client_secret}" \
