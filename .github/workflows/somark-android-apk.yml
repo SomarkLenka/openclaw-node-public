@@ -52,14 +52,33 @@ jobs:
         id: signing
         env:
           SOMARK_KEYSTORE_BASE64: ${{ secrets.SOMARK_KEYSTORE_BASE64 }}
+          SOMARK_KEYSTORE_PASSWORD: ${{ secrets.SOMARK_KEYSTORE_PASSWORD }}
+          SOMARK_KEY_ALIAS: ${{ secrets.SOMARK_KEY_ALIAS }}
+          SOMARK_KEY_PASSWORD: ${{ secrets.SOMARK_KEY_PASSWORD }}
+          JAVA_HOME: ${{ steps.android-toolchain.outputs.gradle-java-home }}
         run: |
           if [[ -z "${SOMARK_KEYSTORE_BASE64}" ]]; then
             echo "signed=false" >> "${GITHUB_OUTPUT}"
             echo "::warning::SOMARK_KEYSTORE_BASE64 is not set; building an unsigned debug APK."
             exit 0
           fi
+          # Secrets set from Windows PowerShell can carry a BOM and CRLF; keep only the characters each value can contain.
+          store_password="$(printf '%s' "${SOMARK_KEYSTORE_PASSWORD}" | tr -cd '[:alnum:]')"
+          key_password="$(printf '%s' "${SOMARK_KEY_PASSWORD}" | tr -cd '[:alnum:]')"
+          key_alias="$(printf '%s' "${SOMARK_KEY_ALIAS}" | tr -cd '[:alnum:]_.-')"
+          echo "::add-mask::${store_password}"
+          echo "::add-mask::${key_password}"
           keystore="${RUNNER_TEMP}/somark-release.jks"
-          echo "${SOMARK_KEYSTORE_BASE64}" | base64 --decode > "${keystore}"
+          printf '%s' "${SOMARK_KEYSTORE_BASE64}" | tr -cd 'A-Za-z0-9+/=' | base64 --decode > "${keystore}"
+          if ! "${JAVA_HOME}/bin/keytool" -list -keystore "${keystore}" -storetype PKCS12 -storepass "${store_password}" -alias "${key_alias}" > /dev/null; then
+            echo "::error::The signing secrets do not open the keystore (check SOMARK_KEYSTORE_PASSWORD and SOMARK_KEY_ALIAS)."
+            exit 1
+          fi
+          {
+            echo "SOMARK_STORE_PASSWORD_CLEAN=${store_password}"
+            echo "SOMARK_KEY_PASSWORD_CLEAN=${key_password}"
+            echo "SOMARK_KEY_ALIAS_CLEAN=${key_alias}"
+          } >> "${GITHUB_ENV}"
           echo "keystore=${keystore}" >> "${GITHUB_OUTPUT}"
           echo "signed=true" >> "${GITHUB_OUTPUT}"
 
@@ -69,9 +88,9 @@ jobs:
         env:
           JAVA_HOME: ${{ steps.android-toolchain.outputs.gradle-java-home }}
           ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_STORE_FILE: ${{ steps.signing.outputs.keystore }}
-          ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_STORE_PASSWORD: ${{ secrets.SOMARK_KEYSTORE_PASSWORD }}
-          ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_KEY_ALIAS: ${{ secrets.SOMARK_KEY_ALIAS }}
-          ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_KEY_PASSWORD: ${{ secrets.SOMARK_KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_STORE_PASSWORD: ${{ env.SOMARK_STORE_PASSWORD_CLEAN }}
+          ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_KEY_ALIAS: ${{ env.SOMARK_KEY_ALIAS_CLEAN }}
+          ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_KEY_PASSWORD: ${{ env.SOMARK_KEY_PASSWORD_CLEAN }}
         run: |
           built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           ./gradlew --no-daemon \
