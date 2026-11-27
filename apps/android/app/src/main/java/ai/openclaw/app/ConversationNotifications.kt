@@ -49,7 +49,10 @@ private const val notificationIntentAuthority = "conversation-notification"
 private const val notificationIntentOpenPath = "open"
 private const val notificationIntentReplyPath = "reply-v2"
 private const val legacyNotificationIntentReplyPath = "reply"
-private const val conversationChannelId = "openclaw.chat.replies"
+// Somark: v2 plays Somark's soft sound instead of Android's default (channel sounds are fixed
+// once created, so the old channel is removed).
+private const val conversationChannelId = "openclaw.chat.replies.soft"
+private const val LEGACY_CONVERSATION_CHANNEL_ID = "openclaw.chat.replies"
 private const val conversationNotificationId = 1
 private const val conversationNotificationTagPrefix = "openclaw.chat."
 private const val conversationShortcutPrefix = "openclaw-chat-"
@@ -555,8 +558,13 @@ internal class ConversationReplyNotifier(
       ).apply {
         lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         setShowBadge(true)
+        setSound(
+          ai.openclaw.app.somark.SomarkNotificationStyles.softSoundUri(context),
+          android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build(),
+        )
       }
     notificationManager().createNotificationChannel(channel)
+    runCatching { notificationManager().deleteNotificationChannel(LEGACY_CONVERSATION_CHANNEL_ID) }
   }
 
   private fun notificationManager(): NotificationManager = context.getSystemService(NotificationManager::class.java)

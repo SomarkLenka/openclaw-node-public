@@ -12,7 +12,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.net.Uri
 import android.telecom.DisconnectCause
 import android.util.Log
@@ -57,7 +56,7 @@ internal object SomarkCalls {
   const val ACTION_DECLINE = "org.somark.app.action.CALL_DECLINE"
 
   private const val TAG = "SomarkCalls"
-  private const val RING_CHANNEL_ID = "somark.calls.ring"
+  private const val RING_CHANNEL_ID = "somark.calls.ring.chime"
   private const val RING_NOTIFICATION_ID = 7401
   internal const val RING_TIMEOUT_MS = 45_000L
   private const val MAX_REASON_CHARS = 140
@@ -258,9 +257,10 @@ internal object SomarkCalls {
     val channel =
       NotificationChannel(RING_CHANNEL_ID, nativeString("Calls from agents"), NotificationManager.IMPORTANCE_HIGH).apply {
         description = nativeString("Solen or Eramus ringing you")
+        // Somark's chime, not the phone's ringtone: an agent call should not be as loud as a person's.
         setSound(
-          RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
-          AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build(),
+          SomarkNotificationStyles.chimeSoundUri(context),
+          AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build(),
         )
         enableVibration(true)
       }

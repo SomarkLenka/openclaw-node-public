@@ -117,7 +117,7 @@ object SomarkNotificationStyles {
       SomarkNotificationStyle(IMPORTANT, null, SomarkAlertLevel.Urgent, SOUND_CHIME, SomarkVibration.Long, SomarkStyleLayout.Expanded),
       SomarkNotificationStyle(DIGEST, null, SomarkAlertLevel.Normal, SOUND_SOFT, SomarkVibration.Short, SomarkStyleLayout.Expanded),
       SomarkNotificationStyle(DELIVERY, null, SomarkAlertLevel.Normal, SOUND_PULSE, SomarkVibration.Short, SomarkStyleLayout.Compact),
-      SomarkNotificationStyle(UPDATE, null, SomarkAlertLevel.Normal, SOUND_DEFAULT, SomarkVibration.Default, SomarkStyleLayout.Compact),
+      SomarkNotificationStyle(UPDATE, null, SomarkAlertLevel.Normal, SOUND_SOFT, SomarkVibration.Short, SomarkStyleLayout.Compact),
       // Notifications the gate approved as ordinary: the original already alerted once.
       SomarkNotificationStyle(APPROVED, null, SomarkAlertLevel.Silent, SOUND_NONE, SomarkVibration.None, SomarkStyleLayout.Compact),
     )
@@ -386,6 +386,11 @@ object SomarkNotificationStyles {
       .setUsage(AudioAttributes.USAGE_NOTIFICATION)
       .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
       .build()
+
+  /** Somark's own quiet notification sound, for channels outside the styles (chat, calls). */
+  fun softSoundUri(context: Context): Uri = soundUri(context, SOUND_SOFT)!!
+
+  fun chimeSoundUri(context: Context): Uri = soundUri(context, SOUND_CHIME)!!
 
   private fun soundUri(
     context: Context,
