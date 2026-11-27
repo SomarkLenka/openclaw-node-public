@@ -97,6 +97,7 @@ import ai.openclaw.app.node.resolveGatewayAccentArgb
 import ai.openclaw.app.node.resolveGatewayThemeFamily
 import ai.openclaw.app.node.resolveGatewayThemeMode
 import ai.openclaw.app.node.resolveProfileAccentArgb
+import ai.openclaw.app.somark.somarkAgentIdFromSessionKey
 import ai.openclaw.app.systemagent.SystemAgentChatController
 import ai.openclaw.app.systemagent.SystemAgentGatewayAccess
 import ai.openclaw.app.voice.AndroidOnDeviceVoiceWakeRecognizer
@@ -971,6 +972,12 @@ class NodeRuntime internal constructor(
   private val externalAudioCaptureActive = MutableStateFlow(false)
   private val _voiceCaptureMode = MutableStateFlow(VoiceCaptureMode.Off)
   val voiceCaptureMode: StateFlow<VoiceCaptureMode> = _voiceCaptureMode.asStateFlow()
+
+  private val pendingTalkSessionKey = java.util.concurrent.atomic.AtomicReference<String?>(null)
+  private val _talkAgentId = MutableStateFlow<String?>(null)
+
+  /** Somark: the agent the current Talk call is with, for the call notification. */
+  val talkAgentId: StateFlow<String?> = _talkAgentId.asStateFlow()
   private val _activeAudioInputDevicePreference = MutableStateFlow<String?>(null)
   val activeAudioInputDevicePreference: StateFlow<String?> = _activeAudioInputDevicePreference.asStateFlow()
 
@@ -3651,6 +3658,22 @@ class NodeRuntime internal constructor(
 
   fun setTalkModeEnabled(value: Boolean): Unit = setVoiceCaptureMode(if (value) VoiceCaptureMode.TalkMode else VoiceCaptureMode.Off)
 
+  /**
+   * Somark: starts a Talk call with [agentId] from the notification shade, in that agent's chat for
+   * this phone, without opening the app. A call already running with someone else is ended first.
+   */
+  fun startTalkWithAgent(agentId: String) {
+    val id = agentId.trim().takeIf { it.isNotEmpty() } ?: return
+    val sessionKey = resolveNodeMainSessionKey(id)
+    if (voiceCaptureMode.value == VoiceCaptureMode.TalkMode) {
+      if (_talkAgentId.value == id) return
+      setTalkModeEnabled(false)
+    }
+    pendingTalkSessionKey.set(sessionKey)
+    switchChatSession(sessionKey, id)
+    setTalkModeEnabled(true)
+  }
+
   fun setTalkMicrophoneMuted(value: Boolean): Unit = talkMode.setMicrophoneMuted(value)
 
   private suspend fun handleTalkPttStart(): GatewaySession.InvokeResult =
@@ -4193,8 +4216,10 @@ class NodeRuntime internal constructor(
         when (startAfterSuppression) {
           VoiceCaptureMode.ManualMic -> micCapture.setMicEnabled(true)
           VoiceCaptureMode.TalkMode -> {
-            // Somark: talk in the conversation on screen, with that conversation's agent.
-            talkMode.setOpenChatSessionKey(chat.sessionKey.value.takeUnless { it.trim() == "main" })
+            // Somark: talk in the conversation on screen (or the one the notification picked), with its agent.
+            val talkKey = pendingTalkSessionKey.getAndSet(null) ?: chat.sessionKey.value.takeUnless { it.trim() == "main" }
+            talkMode.setOpenChatSessionKey(talkKey)
+            _talkAgentId.value = somarkAgentIdFromSessionKey(talkKey)
             talkMode.setEnabled(true)
           }
           else -> Unit
