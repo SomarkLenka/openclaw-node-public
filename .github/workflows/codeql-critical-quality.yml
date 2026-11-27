@@ -25,6 +25,9 @@ on:
           - session-diagnostics-boundary
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    # Somark fork: skip pull requests into somark/* branches; main still runs it.
+    branches-ignore:
+      - "somark/**"
     paths:
       - ".github/codeql/**"
       - ".github/workflows/codeql-critical-quality.yml"

@@ -3,6 +3,9 @@ name: Security Review
 on:
   pull_request_target: # zizmor: ignore[dangerous-triggers] executes trusted workflow scripts only; never checks out PR code
     types: [opened, reopened, synchronize, ready_for_review, edited, closed]
+    # Somark fork: skip pull requests into somark/* branches; main still runs it.
+    branches-ignore:
+      - "somark/**"
   issue_comment:
     types: [created, edited, deleted]
   workflow_run: # zizmor: ignore[dangerous-triggers] reads CI metadata only; never downloads artifacts or executes PR code

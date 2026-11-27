@@ -13,6 +13,9 @@ on:
           - security
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    # Somark fork: skip pull requests into somark/* branches; main still runs it.
+    branches-ignore:
+      - "somark/**"
     paths:
       - ".gitattributes"
       - "**/.gitattributes"
