@@ -43,7 +43,7 @@ class NodeForegroundService : Service() {
     ensureChannel()
     val initial =
       buildNotification(
-        title = nativeString("OpenClaw Node"),
+        title = nativeString("Somark"),
         text = nativeString("Starting…"),
       )
     startForegroundWithTypes(notification = initial)
@@ -119,9 +119,9 @@ class NodeForegroundService : Service() {
       val title =
         when {
           onCall && callee != null -> nativeString("On call with \$agent", callee)
-          state.connection.isConnected && state.mode == VoiceCaptureMode.TalkMode -> nativeString("OpenClaw Node · Talk")
-          state.connection.isConnected -> nativeString("OpenClaw Node · Connected")
-          else -> nativeString("OpenClaw Node")
+          state.connection.isConnected && state.mode == VoiceCaptureMode.TalkMode -> nativeString("Somark · Talk")
+          state.connection.isConnected -> nativeString("Somark")
+          else -> nativeString("Somark · Offline")
         }
       val displayStatus = gatewayConnectionStatusForDisplay(state.connection.statusText)
       val text =
@@ -235,7 +235,7 @@ class NodeForegroundService : Service() {
         startForegroundWithTypes(
           notification =
             buildNotification(
-              title = nativeString("OpenClaw Node"),
+              title = nativeString("Somark"),
               text =
                 if (voiceCaptureMode == VoiceCaptureMode.TalkMode) {
                   nativeString("Talk mode active")
@@ -269,14 +269,20 @@ class NodeForegroundService : Service() {
 
   private fun ensureChannel() {
     val mgr = getSystemService(NotificationManager::class.java)
+    // Somark (Jagan, Nov 27): Android needs this notification while the node runs, so it sits on a
+    // minimum-importance channel: silent, collapsed in the shade, no status-bar icon. It replaces
+    // the old low-importance "connection" channel, which Android would not let us quiet in place.
+    mgr.deleteNotificationChannel(LEGACY_CHANNEL_ID)
     val channel =
       NotificationChannel(
         CHANNEL_ID,
-        nativeString("Connection"),
-        NotificationManager.IMPORTANCE_LOW,
+        nativeString("Somark running"),
+        NotificationManager.IMPORTANCE_MIN,
       ).apply {
-        description = nativeString("OpenClaw node connection status")
+        description = nativeString("Keeps Somark connected. Silent; expand it for call buttons.")
         setShowBadge(false)
+        setSound(null, null)
+        enableVibration(false)
       }
     mgr.createNotificationChannel(channel)
   }
@@ -306,6 +312,9 @@ class NodeForegroundService : Service() {
       .setContentIntent(launchPending)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
+      .setSilent(true)
+      .setShowWhen(false)
+      .setPriority(NotificationCompat.PRIORITY_MIN)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .apply { actions.forEach(::addAction) }
       .addAction(0, nativeString("Disconnect"), stopPending)
@@ -355,7 +364,8 @@ class NodeForegroundService : Service() {
   }
 
   companion object {
-    private const val CHANNEL_ID = "connection"
+    private const val CHANNEL_ID = "somark.running"
+    private const val LEGACY_CHANNEL_ID = "connection"
     private const val NOTIFICATION_ID = 1
 
     private const val ACTION_STOP = "ai.openclaw.app.action.STOP"

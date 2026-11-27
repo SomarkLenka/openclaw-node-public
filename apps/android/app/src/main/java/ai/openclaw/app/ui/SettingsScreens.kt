@@ -2254,6 +2254,7 @@ private fun AboutSettingsScreen(
       buildTimestamp = BuildConfig.BUILD_TIMESTAMP,
       locale = appLocale,
     )
+    SomarkUpdatePanel()
     SettingsMetricPanel(
       rows =
         listOf(
