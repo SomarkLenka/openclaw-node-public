@@ -49,6 +49,8 @@ class SomarkVaultTest {
     assertTrue(SomarkVaultCredentials.parseSet(null).isFailure)
     assertTrue(SomarkVaultCredentials.parseSet("""{"clientId":"eramus","clientSecret":"$secret"}""").isFailure)
     assertTrue(SomarkVaultCredentials.parseSet("""{"clientId":"$id","clientSecret":"short"}""").isFailure)
+    val mixedCase = "Ab3-" + "x".repeat(40) + "Z9_="
+    assertEquals(id to mixedCase, SomarkVaultCredentials.parseSet("""{"clientId":"$id","clientSecret":" $mixedCase "}""").getOrNull())
   }
 
   @Test
