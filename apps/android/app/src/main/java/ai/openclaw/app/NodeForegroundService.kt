@@ -223,6 +223,8 @@ class NodeForegroundService : Service() {
 
       SomarkCalls.ACTION_DECLINE -> SomarkCalls.hangUp()
 
+      ai.openclaw.app.somark.SomarkUpdater.ACTION_INSTALL -> withRuntime { it.installSomarkUpdate() }
+
       ACTION_SET_VOICE_CAPTURE_MODE -> {
         voiceCaptureMode = intent.getStringExtra(EXTRA_VOICE_CAPTURE_MODE).toVoiceCaptureMode()
         startForegroundWithTypes(
