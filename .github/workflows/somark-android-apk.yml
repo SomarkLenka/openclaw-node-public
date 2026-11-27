@@ -172,7 +172,10 @@ jobs:
     needs: [test, build]
     if: needs.build.outputs.signed == 'true' && (github.event_name != 'workflow_dispatch' || inputs.publish)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # An upload problem must not fail the build: the APK stays in the run's artifact,
+    # and the job shows red on its own without turning the workflow red.
+    continue-on-error: true
+    timeout-minutes: 12
     steps:
       - name: Download APK
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
