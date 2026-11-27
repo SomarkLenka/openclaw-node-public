@@ -118,6 +118,10 @@ jobs:
 
       - name: Publish to somark.org/builds
         if: steps.signing.outputs.signed == 'true'
+        # Publishing is best effort: an upload problem must never fail the build, whose
+        # signed APK is already saved as the workflow artifact above.
+        continue-on-error: true
+        timeout-minutes: 8
         env:
           UPLOAD_CLIENT_ID: ${{ secrets.SOMARK_UPLOAD_CLIENT_ID }}
           UPLOAD_CLIENT_SECRET: ${{ secrets.SOMARK_UPLOAD_CLIENT_SECRET }}
@@ -134,7 +138,7 @@ jobs:
           shopt -s nullglob
           apks=(apps/android/app/build/outputs/apk/thirdParty/release/*.apk)
           if [[ ${#apks[@]} -ne 1 ]]; then
-            echo "::error::Expected one release APK, found ${#apks[@]}."
+            echo "::warning::Expected one release APK, found ${#apks[@]}."
             exit 1
           fi
           apk="${apks[0]}"
@@ -151,7 +155,7 @@ jobs:
           echo "whoami preflight: HTTP ${pre_status}"
           if [[ "${pre_status}" != "200" ]]; then
             head -c 600 preflight.json || true; echo
-            echo "::error::api.somark.org refused the somark-ci service token (HTTP ${pre_status}). Add it to the api.somark.org Access application's Service Auth policy."
+            echo "::warning::api.somark.org refused the somark-ci service token (HTTP ${pre_status}). Add it to the api.somark.org Access application's Service Auth policy."
             exit 1
           fi
           jq -c . preflight.json
