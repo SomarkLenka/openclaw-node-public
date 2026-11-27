@@ -1123,6 +1123,12 @@ class NodeRuntime internal constructor(
           ai.openclaw.app.somark.SomarkNotificationStyles.SET_COMMAND to { params ->
             ai.openclaw.app.somark.SomarkNotificationStyles.handleSet(appContext, params)
           },
+          ai.openclaw.app.somark.SomarkCalls.RING_COMMAND to { params ->
+            withContext(Dispatchers.Main) { handleSomarkCallRing(params) }
+          },
+          ai.openclaw.app.somark.SomarkCalls.END_COMMAND to { _ ->
+            withContext(Dispatchers.Main) { ai.openclaw.app.somark.SomarkCalls.handleEnd() }
+          },
         ),
     )
 
@@ -3675,6 +3681,67 @@ class NodeRuntime internal constructor(
   }
 
   fun setTalkMicrophoneMuted(value: Boolean): Unit = talkMode.setMicrophoneMuted(value)
+
+  /** Somark: what a Telecom call does to Talk. Ending the call ends Talk with that agent. */
+  private val somarkCallHooks =
+    object : ai.openclaw.app.somark.SomarkCalls.Hooks {
+      override fun onConnected(agentId: String) = startTalkWithAgent(agentId)
+
+      override fun onEnded(agentId: String) {
+        if (voiceCaptureMode.value == VoiceCaptureMode.TalkMode && (_talkAgentId.value ?: agentId) == agentId) {
+          setTalkModeEnabled(false)
+        }
+      }
+
+      override fun onSystemMuteChanged(muted: Boolean) = setTalkMicrophoneMuted(muted)
+    }
+
+  /** Talk that was started in the app joins Telecom as a call too, without touching Talk itself. */
+  private val somarkPassiveCallHooks =
+    object : ai.openclaw.app.somark.SomarkCalls.Hooks {
+      override fun onConnected(agentId: String) = Unit
+
+      override fun onEnded(agentId: String) = somarkCallHooks.onEnded(agentId)
+
+      override fun onSystemMuteChanged(muted: Boolean) = setTalkMicrophoneMuted(muted)
+    }
+
+  private fun somarkCallLabel(agentId: String): String =
+    ai.openclaw.app.somark.somarkAgentLabel(agentId, gatewayAgents.value) ?: agentId
+
+  /**
+   * Somark: calls [agentId] as a real phone call (lock screen, Bluetooth, status bar). Talk starts
+   * once Android gives us the line; if Android refuses the call, Talk starts anyway.
+   */
+  fun callAgent(agentId: String) {
+    val id = agentId.trim().takeIf { it.isNotEmpty() } ?: return
+    val placed = ai.openclaw.app.somark.SomarkCalls.placeOutgoing(appContext, id, somarkCallLabel(id), somarkCallHooks)
+    if (!placed) startTalkWithAgent(id)
+  }
+
+  internal fun handleSomarkCallRing(paramsJson: String?): GatewaySession.InvokeResult =
+    ai.openclaw.app.somark.SomarkCalls.handleRing(appContext, paramsJson, ::somarkCallLabel, somarkCallHooks)
+
+  init {
+    // Keep Telecom's line in step with Talk: a call opens when Talk starts in the app and closes
+    // when Talk stops. The grace period lets a switch between agents pass without hanging up.
+    scope.launch(Dispatchers.Main) {
+      voiceCaptureMode.collectLatest { mode ->
+        val line = ai.openclaw.app.somark.SomarkCalls.line.value
+        if (mode == VoiceCaptureMode.TalkMode) {
+          if (line == null) {
+            delay(300) // the agent for this Talk is set alongside the mode
+            if (ai.openclaw.app.somark.SomarkCalls.line.value != null) return@collectLatest
+            val id = _talkAgentId.value ?: return@collectLatest
+            ai.openclaw.app.somark.SomarkCalls.placeOutgoing(appContext, id, somarkCallLabel(id), somarkPassiveCallHooks)
+          }
+        } else if (line?.connected == true) {
+          delay(1_500)
+          if (voiceCaptureMode.value != VoiceCaptureMode.TalkMode) ai.openclaw.app.somark.SomarkCalls.hangUp()
+        }
+      }
+    }
+  }
 
   private suspend fun handleTalkPttStart(): GatewaySession.InvokeResult =
     runTalkPttCommand {

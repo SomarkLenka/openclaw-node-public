@@ -79,6 +79,7 @@ object SomarkCapabilityRegistry {
         fasterPathNote = "planned; device owner adds app hiding and policy control",
       ),
       Capability("connection.history", "Connection gap history", listOf(SomarkConnectionJournal.HISTORY_COMMAND), SomarkPrivilegeLevel.Install),
+      Capability("call", "Ring the phone and hold agent calls", listOf(SomarkCalls.RING_COMMAND, SomarkCalls.END_COMMAND), SomarkPrivilegeLevel.Install),
     )
 
   fun handleInvoke(

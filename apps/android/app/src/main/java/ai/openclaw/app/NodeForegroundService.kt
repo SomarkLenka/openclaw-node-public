@@ -2,6 +2,7 @@ package ai.openclaw.app
 
 import ai.openclaw.app.i18n.nativeLocaleChanges
 import ai.openclaw.app.i18n.nativeString
+import ai.openclaw.app.somark.SomarkCalls
 import ai.openclaw.app.somark.somarkAgentLabel
 import ai.openclaw.app.somark.somarkTalkShortcutAgents
 import android.Manifest
@@ -211,12 +212,16 @@ class NodeForegroundService : Service() {
 
       ACTION_TALK_START -> {
         val agentId = intent.getStringExtra(EXTRA_AGENT_ID)
-        if (agentId != null) withRuntime { it.startTalkWithAgent(agentId) }
+        if (agentId != null) withRuntime { it.callAgent(agentId) }
       }
 
       ACTION_TALK_END -> withRuntime { it.setTalkModeEnabled(false) }
 
       ACTION_TALK_MUTE -> withRuntime { it.setTalkMicrophoneMuted(!it.talkMicrophoneMuted.value) }
+
+      SomarkCalls.ACTION_ANSWER -> withRuntime { SomarkCalls.answer(this) }
+
+      SomarkCalls.ACTION_DECLINE -> SomarkCalls.hangUp()
 
       ACTION_SET_VOICE_CAPTURE_MODE -> {
         voiceCaptureMode = intent.getStringExtra(EXTRA_VOICE_CAPTURE_MODE).toVoiceCaptureMode()
@@ -312,8 +317,11 @@ class NodeForegroundService : Service() {
         voiceMode = voiceCaptureMode,
         backgroundLocationActive = isBackgroundLocationActive(),
       )
+    // Somark: a call registered with Telecom keeps the service a phone call, which Android lets
+    // run the microphone from the lock screen.
+    val callTypes = if (SomarkCalls.line.value != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL else 0
     val serviceTypes =
-      if (wakeRequested) baseTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else baseTypes
+      (if (wakeRequested) baseTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else baseTypes) or callTypes
     var wakeGranted = wakeRequested
     try {
       // Refresh while-in-use eligibility even if a sticky service was created in the background.
