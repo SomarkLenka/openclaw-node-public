@@ -387,11 +387,6 @@ object SomarkNotificationStyles {
       .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
       .build()
 
-  /** Somark's own quiet notification sound, for channels outside the styles (chat, calls). */
-  fun softSoundUri(context: Context): Uri = soundUri(context, SOUND_SOFT)!!
-
-  fun chimeSoundUri(context: Context): Uri = soundUri(context, SOUND_CHIME)!!
-
   private fun soundUri(
     context: Context,
     sound: String,
