@@ -56,9 +56,10 @@ data class GatewayCredentials(
     )
 }
 
-internal val defaultSidebarVisiblePages = listOf("home", "threads", "skills", "work")
+// Somark: "vault" (somark.org) is pinned by default and sits last in the order.
+internal val defaultSidebarVisiblePages = listOf("home", "threads", "skills", "work", "vault")
 internal val defaultSidebarPageOrder =
-  defaultSidebarVisiblePages + listOf("agents", "automations", "usage", "dreaming", "terminal", "desktop")
+  listOf("home", "threads", "skills", "work", "agents", "automations", "usage", "dreaming", "terminal", "desktop", "vault")
 
 internal fun sanitizeSidebarPageOrder(pageIds: List<String>): List<String> {
   val knownIds = defaultSidebarPageOrder.toSet()

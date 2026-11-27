@@ -4,4 +4,5 @@
     <cache-path name="chat_files" path="chat-files/" />
     <cache-path name="widget_exports" path="exports/" />
     <cache-path name="workspace_files" path="workspace-files/" />
+    <cache-path name="somark_vault" path="somark-vault/" />
 </paths>

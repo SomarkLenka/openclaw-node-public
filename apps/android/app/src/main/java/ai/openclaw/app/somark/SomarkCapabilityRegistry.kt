@@ -13,6 +13,7 @@ import ai.openclaw.app.protocol.OpenClawNotificationsCommand
 import ai.openclaw.app.protocol.OpenClawPhotosCommand
 import ai.openclaw.app.protocol.OpenClawSmsCommand
 import ai.openclaw.app.protocol.OpenClawSystemCommand
+import ai.openclaw.app.somark.vault.SomarkVaultCredentials
 import android.content.Context
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -79,6 +80,14 @@ object SomarkCapabilityRegistry {
         fasterPathNote = "planned; device owner adds app hiding and policy control",
       ),
       Capability("connection.history", "Connection gap history", listOf(SomarkConnectionJournal.HISTORY_COMMAND), SomarkPrivilegeLevel.Install),
+      Capability("call", "Ring the phone and hold agent calls", listOf(SomarkCalls.RING_COMMAND, SomarkCalls.END_COMMAND), SomarkPrivilegeLevel.Install),
+      Capability(
+        "vault",
+        "Read and edit somark.org from the app",
+        listOf(SomarkVaultCredentials.SET_COMMAND, SomarkVaultCredentials.CLEAR_COMMAND, SomarkVaultCredentials.STATUS_COMMAND),
+        SomarkPrivilegeLevel.Install,
+      ),
+      Capability("update", "Update itself from somark.org builds", listOf(SomarkUpdater.CHECK_COMMAND), SomarkPrivilegeLevel.Install),
     )
 
   fun handleInvoke(

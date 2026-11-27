@@ -195,7 +195,7 @@ class SecurePrefsTest {
     (storedPins, expectedPins) in
     listOf(
       """["settings","threads","work"]""" to listOf("threads", "work"),
-      """["settings"]""" to listOf("home", "threads", "skills", "work"),
+      """["settings"]""" to listOf("home", "threads", "skills", "work", "vault"),
     )
     ) {
       plainPrefs
