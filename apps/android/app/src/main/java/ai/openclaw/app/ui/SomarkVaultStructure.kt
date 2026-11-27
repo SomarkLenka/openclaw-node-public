@@ -300,7 +300,7 @@ internal fun VaultContextScreen(
         ClawPrimaryButton(text = nativeString("Save"), onClick = ::save, enabled = !saving, loading = saving)
       }
     }
-    errorText?.let { message -> item { Text(text = message, style = ClawTheme.type.body, color = ClawTheme.colors.danger) } }
+    errorText?.let { problem -> item { Text(text = problem, style = ClawTheme.type.body, color = ClawTheme.colors.danger) } }
     if (id != null && detail == null && errorText == null) item { ClawLoadingState(title = nativeString("Loading context")) }
     detail?.context?.let { loaded ->
       item {

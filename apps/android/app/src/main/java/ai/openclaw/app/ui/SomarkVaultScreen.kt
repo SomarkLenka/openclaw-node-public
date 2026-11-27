@@ -73,7 +73,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
-private enum class VaultView { Pages, Tasks, Graph, Contexts, Log }
+private enum class VaultView { Pages, Tasks, Graph, Contexts, Sites, Sharing, Log }
 
 /** Where the Vault tab is: the list, one page, or the editor for a new or existing page. */
 private sealed interface VaultRoute {
@@ -85,6 +85,10 @@ private sealed interface VaultRoute {
 
   data class Context(
     val id: String?,
+  ) : VaultRoute
+
+  data class Site(
+    val slug: String,
   ) : VaultRoute
 
   data class Edit(
@@ -134,6 +138,7 @@ internal fun SomarkVaultScreen(
           onOpenSidebar = onOpenSidebar,
           onOpen = { route = VaultRoute.Page(it) },
           onOpenContext = { route = VaultRoute.Context(it) },
+          onOpenSite = { route = VaultRoute.Site(it) },
           onCreate = { kind ->
             route =
               if (kind == "context") VaultRoute.Context(null) else VaultRoute.Edit(null, null, SomarkEntryDraft.blank(kind), VaultRoute.Home)
@@ -157,6 +162,8 @@ internal fun SomarkVaultScreen(
             route = VaultRoute.Home
           },
         )
+
+      is VaultRoute.Site -> VaultSiteScreen(api = api, slug = current.slug, onBack = { route = VaultRoute.Home })
 
       is VaultRoute.Context ->
         VaultContextScreen(
@@ -194,6 +201,7 @@ private fun VaultHome(
   onOpenSidebar: () -> Unit,
   onOpen: (String) -> Unit,
   onOpenContext: (String) -> Unit,
+  onOpenSite: (String) -> Unit,
   onCreate: (String) -> Unit,
   onRefresh: () -> Unit,
 ) {
@@ -313,13 +321,15 @@ private fun VaultHome(
             options = VaultView.entries,
             selected = view,
             onSelect = { view = it },
-            maxOptionsPerRow = 5,
+            maxOptionsPerRow = 4,
             optionLabel = {
               when (it) {
                 VaultView.Pages -> nativeString("Pages")
                 VaultView.Tasks -> nativeString("Tasks")
                 VaultView.Graph -> nativeString("Graph")
                 VaultView.Contexts -> nativeString("Contexts")
+                VaultView.Sites -> nativeString("Sites")
+                VaultView.Sharing -> nativeString("Sharing")
                 VaultView.Log -> nativeString("Log")
               }
             },
@@ -330,6 +340,10 @@ private fun VaultHome(
 
         if (view == VaultView.Graph) {
           item { VaultGraphView(api = api, nonce = workspaceNonce, onOpen = onOpen) }
+        } else if (view == VaultView.Sites) {
+          item { VaultSitesList(api = api, nonce = workspaceNonce, onOpen = onOpenSite) }
+        } else if (view == VaultView.Sharing) {
+          item { VaultSharingView(api = api, nonce = workspaceNonce) }
         } else if (view == VaultView.Log) {
           item { VaultActivityView(api = api, nonce = workspaceNonce, onOpen = onOpen) }
         } else if (view == VaultView.Contexts) {
