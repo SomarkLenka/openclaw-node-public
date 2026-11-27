@@ -3,6 +3,7 @@ package ai.openclaw.app
 import ai.openclaw.app.i18n.nativeLocaleChanges
 import ai.openclaw.app.i18n.nativeString
 import ai.openclaw.app.somark.SomarkCalls
+import ai.openclaw.app.somark.SomarkIcons
 import ai.openclaw.app.somark.somarkAgentLabel
 import ai.openclaw.app.somark.somarkTalkShortcutAgents
 import android.Manifest
@@ -102,7 +103,11 @@ class NodeForegroundService : Service() {
     val callStates = combine(runtime.gatewayAgents, runtime.talkAgentId, runtime.talkMicrophoneMuted, ::SomarkCallState)
     refreshNotificationOnLocaleChanges(
       // Visibility changes retry a microphone grant that Android refused while backgrounded.
-      states = combine(notificationStates, callStates, runtime.voiceWakeEnabled, runtime.isForeground) { state, call, _, _ -> state to call },
+      // Somark: an icon swap re-posts the notification with the new status-bar icon.
+      states =
+        combine(notificationStates, callStates, runtime.voiceWakeEnabled, runtime.isForeground, SomarkIcons.state(this)) { state, call, _, _, _ ->
+          state to call
+        },
       localeChanges = nativeLocaleChanges,
     ).collect { update ->
       ensureChannelForLocaleRevision(update.localeRevision)
@@ -301,7 +306,7 @@ class NodeForegroundService : Service() {
 
     return NotificationCompat
       .Builder(this, CHANNEL_ID)
-      .setSmallIcon(R.mipmap.ic_launcher)
+      .setSmallIcon(SomarkIcons.smallIcon(this))
       .setContentTitle(title)
       .setContentText(visibleText)
       .setContentIntent(launchPending)

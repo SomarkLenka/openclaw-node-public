@@ -2,7 +2,6 @@ package ai.openclaw.app.somark
 
 import ai.openclaw.app.BuildConfig
 import ai.openclaw.app.NodeForegroundService
-import ai.openclaw.app.R
 import ai.openclaw.app.gateway.GatewaySession
 import ai.openclaw.app.i18n.nativeString
 import ai.openclaw.app.node.nodeInvokeError
@@ -267,7 +266,7 @@ internal object SomarkUpdater {
       val notification =
         NotificationCompat
           .Builder(context, CHANNEL_ID)
-          .setSmallIcon(R.mipmap.ic_launcher)
+          .setSmallIcon(SomarkIcons.smallIcon(context))
           .setContentTitle(title)
           .setContentText(text)
           .setAutoCancel(true)

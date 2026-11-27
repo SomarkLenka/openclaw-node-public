@@ -53,8 +53,8 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="@mipmap/somark_icon_glacier"
+        android:roundIcon="@mipmap/somark_icon_glacier"
         android:label="@string/somark_app_name"
         android:supportsRtl="true"
         android:networkSecurityConfig="@xml/network_security_config"
@@ -162,13 +162,7 @@
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|keyboard|keyboardHidden|navigation">
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            <!-- Somark: the launcher entry lives on the activity-alias entries below (selectable icons). -->
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -208,5 +202,144 @@
                 <data android:mimeType="text/markdown" />
             </intent-filter>
         </activity>
+        <!--
+            Somark: one launcher entry per selectable icon (SomarkIcons). Exactly one is enabled at a
+            time; Glacier is the default. Keep names in step with SomarkIcons.launcherIcons.
+        -->
+        <activity-alias
+            android:name=".launcher.Glacier"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/somark_icon_glacier"
+            android:roundIcon="@mipmap/somark_icon_glacier"
+            android:targetActivity=".MainActivity">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".launcher.Ceramic"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/somark_icon_ceramic"
+            android:roundIcon="@mipmap/somark_icon_ceramic"
+            android:targetActivity=".MainActivity">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".launcher.GlacierAlloy"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/somark_icon_glacier_alloy"
+            android:roundIcon="@mipmap/somark_icon_glacier_alloy"
+            android:targetActivity=".MainActivity">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".launcher.GlacierRadiant"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/somark_icon_glacier_radiant"
+            android:roundIcon="@mipmap/somark_icon_glacier_radiant"
+            android:targetActivity=".MainActivity">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".launcher.CeramicAlloy"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/somark_icon_ceramic_alloy"
+            android:roundIcon="@mipmap/somark_icon_ceramic_alloy"
+            android:targetActivity=".MainActivity">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".launcher.CeramicRadiant"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/somark_icon_ceramic_radiant"
+            android:roundIcon="@mipmap/somark_icon_ceramic_radiant"
+            android:targetActivity=".MainActivity">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".launcher.ChampagneAlloy"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/somark_icon_champagne_alloy"
+            android:roundIcon="@mipmap/somark_icon_champagne_alloy"
+            android:targetActivity=".MainActivity">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".launcher.ChampagneRadiant"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/somark_icon_champagne_radiant"
+            android:roundIcon="@mipmap/somark_icon_champagne_radiant"
+            android:targetActivity=".MainActivity">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".launcher.Classic"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".MainActivity">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>

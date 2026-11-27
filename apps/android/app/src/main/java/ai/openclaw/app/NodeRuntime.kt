@@ -1124,6 +1124,15 @@ class NodeRuntime internal constructor(
           ai.openclaw.app.somark.SomarkNotificationStyles.SET_COMMAND to { params ->
             ai.openclaw.app.somark.SomarkNotificationStyles.handleSet(appContext, params)
           },
+          ai.openclaw.app.somark.SomarkIcons.GET_COMMAND to { _ ->
+            ai.openclaw.app.somark.SomarkIcons.handleGet(appContext)
+          },
+          ai.openclaw.app.somark.SomarkIcons.RULES_SET_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkIcons.handleRulesSet(appContext, params)
+          },
+          ai.openclaw.app.somark.SomarkIcons.EVENT_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkIcons.handleEvent(appContext, params)
+          },
           ai.openclaw.app.somark.SomarkCalls.RING_COMMAND to { params ->
             withContext(Dispatchers.Main) { handleSomarkCallRing(params) }
           },

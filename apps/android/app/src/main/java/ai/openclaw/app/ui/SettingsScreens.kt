@@ -2069,6 +2069,7 @@ private fun AppearanceSettingsScreen(
         }
       }
     }
+    SomarkAppIconsPanel()
     ClawPanel(verticalArrangement = Arrangement.spacedBy(ClawTheme.spacing.xxs)) {
       Text(text = nativeString("Text size"), style = ClawTheme.type.section, color = ClawTheme.colors.text)
       Text(text = nativeString("Default: 100%. Only on this device."), style = ClawTheme.type.caption, color = ClawTheme.colors.textMuted)
