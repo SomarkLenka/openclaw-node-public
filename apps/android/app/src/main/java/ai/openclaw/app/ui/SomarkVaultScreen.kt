@@ -2,6 +2,7 @@ package ai.openclaw.app.ui
 
 import ai.openclaw.app.i18n.nativeString
 import ai.openclaw.app.somark.vault.SomarkChild
+import ai.openclaw.app.somark.vault.SomarkContext
 import ai.openclaw.app.somark.vault.SomarkEntry
 import ai.openclaw.app.somark.vault.SomarkEntryDetail
 import ai.openclaw.app.somark.vault.SomarkEntryDraft
@@ -43,8 +44,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,7 +74,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
-private enum class VaultView { Pages, Tasks }
+private enum class VaultView { Pages, Tasks, Graph, Contexts }
 
 /** Where the Vault tab is: the list, one page, or the editor for a new or existing page. */
 private sealed interface VaultRoute {
@@ -79,6 +82,10 @@ private sealed interface VaultRoute {
 
   data class Page(
     val id: String,
+  ) : VaultRoute
+
+  data class Context(
+    val id: String?,
   ) : VaultRoute
 
   data class Edit(
@@ -127,7 +134,11 @@ internal fun SomarkVaultScreen(
           showSidebarButton = showSidebarButton,
           onOpenSidebar = onOpenSidebar,
           onOpen = { route = VaultRoute.Page(it) },
-          onCreate = { kind -> route = VaultRoute.Edit(null, null, SomarkEntryDraft.blank(kind), VaultRoute.Home) },
+          onOpenContext = { route = VaultRoute.Context(it) },
+          onCreate = { kind ->
+            route =
+              if (kind == "context") VaultRoute.Context(null) else VaultRoute.Edit(null, null, SomarkEntryDraft.blank(kind), VaultRoute.Home)
+          },
           onRefresh = { workspaceNonce += 1 },
         )
 
@@ -135,6 +146,7 @@ internal fun SomarkVaultScreen(
         VaultPage(
           api = api,
           id = current.id,
+          workspace = workspace,
           onBack = { route = VaultRoute.Home },
           onOpen = { route = VaultRoute.Page(it) },
           onEdit = { entry -> route = VaultRoute.Edit(entry.id, entry.revision, SomarkEntryDraft.from(entry), current) },
@@ -145,6 +157,16 @@ internal fun SomarkVaultScreen(
             workspaceNonce += 1
             route = VaultRoute.Home
           },
+        )
+
+      is VaultRoute.Context ->
+        VaultContextScreen(
+          api = api,
+          id = current.id,
+          workspace = workspace,
+          onBack = { route = VaultRoute.Home },
+          onSaved = { route = VaultRoute.Context(it) },
+          onOpenPage = { route = VaultRoute.Page(it) },
         )
 
       is VaultRoute.Edit ->
@@ -173,10 +195,13 @@ private fun VaultHome(
   showSidebarButton: Boolean,
   onOpenSidebar: () -> Unit,
   onOpen: (String) -> Unit,
+  onOpenContext: (String) -> Unit,
   onCreate: (String) -> Unit,
   onRefresh: () -> Unit,
 ) {
   val scope = rememberCoroutineScope()
+  var contexts by remember { mutableStateOf<List<SomarkContext>?>(null) }
+  var contextsError by remember { mutableStateOf<String?>(null) }
   var view by rememberSaveable { mutableStateOf(VaultView.Pages) }
   var query by rememberSaveable { mutableStateOf("") }
   var category by rememberSaveable { mutableStateOf<String?>(null) }
@@ -196,6 +221,18 @@ private fun VaultHome(
     } finally {
       loading = false
     }
+  }
+
+  LaunchedEffect(view, workspaceNonce, credentialState) {
+    if (view != VaultView.Contexts || credentialState !is SomarkVaultCredentials.State.Ready) return@LaunchedEffect
+    contextsError = null
+    contexts =
+      try {
+        api.contexts()
+      } catch (error: SomarkVaultException) {
+        contextsError = error.message
+        null
+      }
   }
 
   // Server search covers page bodies, which the workspace listing leaves out.
@@ -225,7 +262,7 @@ private fun VaultHome(
         if (showSidebarButton) ClawPlainIconButton(icon = Icons.Filled.Menu, contentDescription = nativeString("Open sidebar"), onClick = onOpenSidebar)
         Column(modifier = Modifier.weight(1f)) {
           Text(text = nativeString("Vault"), style = ClawTheme.type.display, color = ClawTheme.colors.text)
-          Text(text = "somark.org", style = ClawTheme.type.caption, color = ClawTheme.colors.textMuted)
+          Text(text = nativeString("somark.org"), style = ClawTheme.type.caption, color = ClawTheme.colors.textMuted)
         }
         if (loading) {
           Box(modifier = Modifier.size(ClawTheme.spacing.touchTarget), contentAlignment = Alignment.Center) {
@@ -235,8 +272,21 @@ private fun VaultHome(
           ClawPlainIconButton(icon = Icons.Outlined.Refresh, contentDescription = nativeString("Refresh"), onClick = onRefresh)
           ClawPlainIconButton(
             icon = Icons.Filled.Add,
-            contentDescription = if (view == VaultView.Tasks) nativeString("New task") else nativeString("New page"),
-            onClick = { onCreate(if (view == VaultView.Tasks) "task" else "page") },
+            contentDescription =
+              when (view) {
+                VaultView.Tasks -> nativeString("New task")
+                VaultView.Contexts -> nativeString("New chat context")
+                else -> nativeString("New page")
+              },
+            onClick = {
+              onCreate(
+                when (view) {
+                  VaultView.Tasks -> "task"
+                  VaultView.Contexts -> "context"
+                  else -> "page"
+                },
+              )
+            },
           )
         }
       }
@@ -265,13 +315,24 @@ private fun VaultHome(
             options = VaultView.entries,
             selected = view,
             onSelect = { view = it },
-            optionLabel = { if (it == VaultView.Pages) nativeString("Pages") else nativeString("Tasks") },
+            optionLabel = {
+              when (it) {
+                VaultView.Pages -> nativeString("Pages")
+                VaultView.Tasks -> nativeString("Tasks")
+                VaultView.Graph -> nativeString("Graph")
+                VaultView.Contexts -> nativeString("Contexts")
+              }
+            },
           )
         }
         errorText?.let { message -> item { ClawEmptyState(title = nativeString("Vault unavailable"), body = message) } }
         moveError?.let { message -> item { Text(text = message, style = ClawTheme.type.caption, color = ClawTheme.colors.danger) } }
 
-        if (view == VaultView.Pages) {
+        if (view == VaultView.Graph) {
+          item { VaultGraphView(api = api, nonce = workspaceNonce, onOpen = onOpen) }
+        } else if (view == VaultView.Contexts) {
+          item { VaultContextsList(contexts = contexts, errorText = contextsError, onOpen = onOpenContext) }
+        } else if (view == VaultView.Pages) {
           item { ClawTextField(value = query, onValueChange = { query = it }, placeholder = nativeString("Search titles, text and tags")) }
           item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -293,7 +354,7 @@ private fun VaultHome(
             val column = tasks.filter { it.taskStatus.ifEmpty { "todo" } == status }.sortedWith(taskOrder)
             item(key = "status-$status") {
               Text(
-                text = "${taskStatusLabel(status)} · ${column.size}",
+                text = nativeString("\${label} · \$count", taskStatusLabel(status), column.size),
                 style = ClawTheme.type.section,
                 color = ClawTheme.colors.text,
                 modifier = Modifier.padding(top = 6.dp),
@@ -358,7 +419,7 @@ private fun VaultEntryRow(
       maxLines = 2,
       overflow = TextOverflow.Ellipsis,
     )
-    val meta = listOfNotNull(entry.kind, entry.category, parentTitle?.let { "in $it" }, entry.status.takeIf { it != "published" }).joinToString(" · ")
+    val meta = listOfNotNull(entry.kind, entry.category, parentTitle?.let { nativeString("in \$page", it) }, entry.status.takeIf { it != "published" }).joinToString(" · ")
     Text(text = meta, style = ClawTheme.type.caption, color = ClawTheme.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (entry.summary.isNotBlank()) {
       Text(text = entry.summary, style = ClawTheme.type.caption, color = ClawTheme.colors.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -376,13 +437,13 @@ private fun VaultTaskCard(
   ClawPanel(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(text = task.title, style = ClawTheme.type.body, color = ClawTheme.colors.text)
-      val meta = listOfNotNull(task.priority.takeIf { it.isNotEmpty() && it != "normal" }, task.dueAt?.take(10)?.let { "due $it" }).joinToString(" · ")
+      val meta = listOfNotNull(task.priority.takeIf { it.isNotEmpty() && it != "normal" }, task.dueAt?.take(10)?.let { nativeString("due \$date", it) }).joinToString(" · ")
       if (meta.isNotEmpty()) Text(text = meta, style = ClawTheme.type.caption, color = ClawTheme.colors.textMuted)
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       val current = task.taskStatus.ifEmpty { "todo" }
       SomarkVaultSchema.taskStatuses.filter { it != current }.forEach { status ->
-        ClawPill(text = "→ ${taskStatusLabel(status)}", onClick = { onMove(status) })
+        ClawPill(text = nativeString("→ \$status", taskStatusLabel(status)), onClick = { onMove(status) })
       }
     }
   }
@@ -410,6 +471,7 @@ internal fun vaultMarkdown(content: String): String =
 private fun VaultPage(
   api: SomarkVaultApi,
   id: String,
+  workspace: List<SomarkEntry>,
   onBack: () -> Unit,
   onOpen: (String) -> Unit,
   onEdit: (SomarkEntry) -> Unit,
@@ -421,6 +483,13 @@ private fun VaultPage(
   var graph by remember(id) { mutableStateOf<SomarkEntryGraph?>(null) }
   var errorText by remember(id) { mutableStateOf<String?>(null) }
   var confirmDelete by remember(id) { mutableStateOf(false) }
+  var showHistory by remember(id) { mutableStateOf(false) }
+  var addRelation by remember(id) { mutableStateOf(false) }
+  var graphNonce by remember(id) { mutableIntStateOf(0) }
+
+  LaunchedEffect(graphNonce) {
+    if (graphNonce > 0) graph = runCatching { api.entryGraph(id) }.getOrNull()
+  }
 
   LaunchedEffect(id) {
     try {
@@ -443,6 +512,7 @@ private fun VaultPage(
           modifier = Modifier.weight(1f),
         )
         if (entry != null) {
+          ClawPlainIconButton(icon = Icons.Outlined.History, contentDescription = nativeString("History"), onClick = { showHistory = true })
           ClawPlainIconButton(icon = Icons.Outlined.Edit, contentDescription = nativeString("Edit"), onClick = { onEdit(entry) })
           ClawPlainIconButton(icon = Icons.Outlined.Delete, contentDescription = nativeString("Delete"), onClick = { confirmDelete = true })
         }
@@ -459,9 +529,9 @@ private fun VaultPage(
             entry.status,
             entry.taskStatus.takeIf { entry.kind == "task" && it.isNotEmpty() }?.let(::taskStatusLabel),
             entry.priority.takeIf { entry.kind == "task" && it.isNotEmpty() },
-            entry.dueAt?.take(10)?.let { "due $it" },
+            entry.dueAt?.take(10)?.let { nativeString("due \$date", it) },
           ).forEach { ClawPill(text = it) }
-          entry.tags.forEach { ClawPill(text = "#$it") }
+          entry.tags.forEach { ClawPill(text = nativeString("#\$tag", it)) }
         }
       }
       if (entry.summary.isNotBlank()) {
@@ -478,7 +548,7 @@ private fun VaultPage(
       detail?.attachments?.takeIf { it.isNotEmpty() }?.let { files ->
         item { Text(text = nativeString("Attachments"), style = ClawTheme.type.section, color = ClawTheme.colors.text) }
         items(files, key = { "file-${it.id}" }) { file ->
-          Text(text = "${file.filename} · ${file.size / 1024} KB", style = ClawTheme.type.caption, color = ClawTheme.colors.textMuted)
+          Text(text = nativeString("\${name} · \$size KB", file.filename, file.size / 1024), style = ClawTheme.type.caption, color = ClawTheme.colors.textMuted)
         }
       }
       graph?.let { links ->
@@ -495,10 +565,32 @@ private fun VaultPage(
         items(children, key = { "child-${it.id}" }) { child: SomarkChild ->
           VaultLinkRow(title = child.title, detail = child.kind, onClick = { onOpen(child.id) })
         }
+        item {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text = nativeString("Links to"), style = ClawTheme.type.section, color = ClawTheme.colors.text, modifier = Modifier.weight(1f))
+            ClawSecondaryButton(text = nativeString("Relate"), icon = Icons.Filled.Add, onClick = { addRelation = true })
+          }
+        }
         if (outgoing.isNotEmpty() || unresolved.isNotEmpty()) {
-          item { Text(text = nativeString("Links to"), style = ClawTheme.type.section, color = ClawTheme.colors.text) }
           items(outgoing, key = { "out-${it.id}" }) { link ->
-            VaultLinkRow(title = link.title ?: link.targetRef.orEmpty(), detail = link.relation.replace('_', ' '), onClick = { onOpen(link.targetId!!) })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Box(modifier = Modifier.weight(1f)) {
+                VaultLinkRow(title = link.title ?: link.targetRef.orEmpty(), detail = link.relation.replace('_', ' '), onClick = { onOpen(link.targetId!!) })
+              }
+              // Wiki links are managed by the page text; only typed relationships can be removed here.
+              if (link.relation != "wikilink") {
+                ClawPlainIconButton(icon = Icons.Outlined.Close, contentDescription = nativeString("Remove relationship"), onClick = {
+                  scope.launch {
+                    try {
+                      api.deleteRelation(link.id)
+                      graphNonce += 1
+                    } catch (error: SomarkVaultException) {
+                      errorText = error.message
+                    }
+                  }
+                })
+              }
+            }
           }
           items(unresolved, key = { "missing-${it.id}" }) { link ->
             VaultLinkRow(title = link.targetRef.orEmpty(), detail = nativeString("no page with this title yet"), onClick = null)
@@ -513,12 +605,26 @@ private fun VaultPage(
       }
       item {
         Text(
-          text = listOfNotNull("revision ${entry.revision}", entry.updatedAt?.take(16)?.replace('T', ' '), entry.updatedBy).joinToString(" · "),
+          text = listOfNotNull(nativeString("revision \$revision", entry.revision), entry.updatedAt?.take(16)?.replace('T', ' '), entry.updatedBy).joinToString(" · "),
           style = ClawTheme.type.captionSmall,
           color = ClawTheme.colors.textSubtle,
         )
       }
     }
+  }
+
+  if (showHistory) VaultHistoryDialog(api = api, id = id, onDismiss = { showHistory = false })
+  if (addRelation && entry != null) {
+    VaultRelationDialog(
+      api = api,
+      source = entry,
+      workspace = workspace,
+      onDone = {
+        addRelation = false
+        graphNonce += 1
+      },
+      onDismiss = { addRelation = false },
+    )
   }
 
   if (confirmDelete && entry != null) {
@@ -674,7 +780,7 @@ private fun VaultEditor(
     if (kind == "task") {
       item { VaultChoice(label = nativeString("Task status"), options = SomarkVaultSchema.taskStatuses, selected = taskStatus, onSelect = { taskStatus = it }, label2 = ::taskStatusLabel) }
       item { VaultChoice(label = nativeString("Priority"), options = SomarkVaultSchema.priorities, selected = priority, onSelect = { priority = it }) }
-      item { ClawTextField(value = dueAt, onValueChange = { dueAt = it }, placeholder = "YYYY-MM-DD", label = nativeString("Due")) }
+      item { ClawTextField(value = dueAt, onValueChange = { dueAt = it }, placeholder = nativeString("YYYY-MM-DD"), label = nativeString("Due")) }
     }
     item { VaultChoice(label = nativeString("Category"), options = SomarkVaultSchema.categories, selected = category, onSelect = { category = it }) }
     item { VaultChoice(label = nativeString("Status"), options = SomarkVaultSchema.statuses, selected = status, onSelect = { status = it }) }
@@ -736,7 +842,7 @@ private fun VaultParentPicker(
           item { VaultLinkRow(title = nativeString("Top level"), detail = nativeString("no parent page"), onClick = { onPick(null) }) }
           val term = filter.trim().lowercase()
           items(entries.filter { term.isEmpty() || it.title.lowercase().contains(term) }.sortedBy { it.title.lowercase() }, key = { it.id }) { entry ->
-            VaultLinkRow(title = entry.title, detail = "${entry.kind} · ${entry.category}", onClick = { onPick(entry.id) })
+            VaultLinkRow(title = entry.title, detail = nativeString("\${kind} · \$category", entry.kind, entry.category), onClick = { onPick(entry.id) })
           }
         }
       }

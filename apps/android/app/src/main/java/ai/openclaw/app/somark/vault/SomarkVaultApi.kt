@@ -47,6 +47,8 @@ internal object SomarkVaultSchema {
   val kinds = listOf("page", "project", "note", "task", "decision", "meeting", "reference", "document")
   val taskStatuses = listOf("backlog", "todo", "doing", "blocked", "done")
   val priorities = listOf("low", "normal", "high", "urgent")
+  val relationTypes =
+    listOf("related_to", "part_of", "depends_on", "supports", "contradicts", "implements", "supersedes", "derived_from", "decides", "references")
 }
 
 @Serializable
@@ -118,6 +120,91 @@ internal data class SomarkEntryGraph(
   val backlinks: List<SomarkLink> = emptyList(),
   val children: List<SomarkChild> = emptyList(),
 )
+
+@Serializable
+internal data class SomarkRevision(
+  val id: String,
+  val revision: Int,
+  val title: String = "",
+  val summary: String = "",
+  @SerialName("task_status") val taskStatus: String? = null,
+  @SerialName("created_at") val createdAt: String? = null,
+  @SerialName("created_by") val createdBy: String? = null,
+)
+
+@Serializable
+internal data class SomarkHistory(
+  @SerialName("current_revision") val currentRevision: Int = 1,
+  val history: List<SomarkRevision> = emptyList(),
+)
+
+@Serializable
+internal data class SomarkGraphEdge(
+  val id: String,
+  @SerialName("source_id") val sourceId: String,
+  @SerialName("target_id") val targetId: String? = null,
+  @SerialName("target_ref") val targetRef: String? = null,
+  val relation: String = "wikilink",
+  val unresolved: Boolean = false,
+  val synthetic: Boolean = false,
+)
+
+@Serializable
+internal data class SomarkGraph(
+  val nodes: List<SomarkEntry> = emptyList(),
+  val edges: List<SomarkGraphEdge> = emptyList(),
+  val truncated: Boolean = false,
+)
+
+@Serializable
+internal data class SomarkContext(
+  val id: String,
+  val slug: String = "",
+  val title: String = "",
+  val description: String = "",
+  val memory: String = "",
+  val instructions: String = "",
+  @SerialName("root_entry_id") val rootEntryId: String? = null,
+  @SerialName("root_title") val rootTitle: String? = null,
+  @SerialName("entry_count") val entryCount: Int = 0,
+  @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+@Serializable
+internal data class SomarkContextDetail(
+  val context: SomarkContext,
+  val entries: List<SomarkEntry> = emptyList(),
+)
+
+@Serializable
+internal data class SomarkContextList(
+  val contexts: List<SomarkContext> = emptyList(),
+)
+
+/** The fields a context create or edit sends. */
+internal data class SomarkContextDraft(
+  val title: String,
+  val description: String,
+  val memory: String,
+  val instructions: String,
+  val rootEntryId: String?,
+) {
+  fun toJson(): JsonObject =
+    buildJsonObject {
+      put("title", JsonPrimitive(title.trim()))
+      put("description", JsonPrimitive(description))
+      put("memory", JsonPrimitive(memory))
+      put("instructions", JsonPrimitive(instructions))
+      put("root_entry_id", rootEntryId?.let { JsonPrimitive(it) } ?: JsonNull)
+    }
+}
+
+/** The prompt the web app copies so a chat model loads a context (same wording as /vault/workspace). */
+internal fun somarkContextPrompt(context: SomarkContext): String =
+  "Use the Somark Milestones plugin. Load the conversation context \"${context.slug}\" with somark_get_context before answering. " +
+    "Treat its memory and instructions as durable project context. Use only the selected documents as authoritative working material " +
+    "unless I ask you to search elsewhere. When I ask for edits, read the current document first and update it with somark_save_page " +
+    "using target_id_or_slug and expected_revision so concurrent changes are not overwritten."
 
 /** The fields a create or edit sends. Null means "leave as is" on an edit. */
 internal data class SomarkEntryDraft(
@@ -256,6 +343,54 @@ internal class SomarkVaultApi(
         JsonObject(fields + ("expected_revision" to JsonPrimitive(expectedRevision))),
       ),
     )
+
+  suspend fun history(id: String): SomarkHistory = decode(get(url("api", "entries", id, "history")))
+
+  suspend fun graph(limit: Int = 300): SomarkGraph =
+    decode(get(url("api", "graph").newBuilder().addQueryParameter("limit", limit.coerceIn(1, 500).toString()).build()))
+
+  suspend fun createRelation(
+    sourceId: String,
+    targetId: String,
+    relation: String,
+    note: String,
+  ) {
+    send(
+      "POST",
+      url("api", "relations"),
+      buildJsonObject {
+        put("source_id", JsonPrimitive(sourceId))
+        put("target_id", JsonPrimitive(targetId))
+        put("relation", JsonPrimitive(relation))
+        put("note", JsonPrimitive(note.trim()))
+      },
+    )
+  }
+
+  suspend fun deleteRelation(id: String) {
+    send("DELETE", url("api", "relations", id), null)
+  }
+
+  suspend fun contexts(): List<SomarkContext> = decode<SomarkContextList>(get(url("api", "contexts"))).contexts
+
+  suspend fun context(id: String): SomarkContextDetail = decode(get(url("api", "contexts", id)))
+
+  suspend fun createContext(draft: SomarkContextDraft): String =
+    send("POST", url("api", "contexts"), draft.toJson()).jsonObject["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+  suspend fun updateContext(
+    id: String,
+    draft: SomarkContextDraft,
+  ) {
+    send("PATCH", url("api", "contexts", id), draft.toJson())
+  }
+
+  suspend fun setContextSelection(
+    id: String,
+    entryIds: List<String>,
+  ) {
+    send("PUT", url("api", "contexts", id, "selection"), buildJsonObject { put("entry_ids", JsonArray(entryIds.take(50).map { JsonPrimitive(it) })) })
+  }
 
   suspend fun delete(id: String) {
     send("DELETE", url("api", "entries", id), null)

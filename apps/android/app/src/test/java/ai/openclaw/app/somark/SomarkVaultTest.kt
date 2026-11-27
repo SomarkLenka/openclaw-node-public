@@ -1,10 +1,13 @@
 package ai.openclaw.app.somark
 
+import ai.openclaw.app.somark.vault.SomarkContext
 import ai.openclaw.app.somark.vault.SomarkEntryDraft
 import ai.openclaw.app.somark.vault.SomarkVaultApi
 import ai.openclaw.app.somark.vault.SomarkVaultCredential
 import ai.openclaw.app.somark.vault.SomarkVaultCredentials
 import ai.openclaw.app.somark.vault.SomarkVaultException
+import ai.openclaw.app.somark.vault.somarkContextPrompt
+import ai.openclaw.app.somark.vault.somarkGraphLayout
 import ai.openclaw.app.ui.vaultMarkdown
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -20,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
+import kotlin.math.hypot
 
 class SomarkVaultTest {
   private lateinit var server: MockWebServer
@@ -123,6 +127,25 @@ class SomarkVaultTest {
       }
       assertEquals(0, server.requestCount)
     }
+
+  @Test
+  fun `the graph layout is stable and pulls linked pages together`() {
+    val ids = (1..12).map { "n$it" }
+    val edges = listOf("n1" to "n2", "n2" to "n3", "n3" to "n1")
+    val first = somarkGraphLayout(ids, edges)
+    assertEquals(first, somarkGraphLayout(ids, edges))
+    fun dist(a: String, b: String) = hypot(first.getValue(a).x - first.getValue(b).x, first.getValue(a).y - first.getValue(b).y)
+    val linked = listOf(dist("n1", "n2"), dist("n2", "n3"), dist("n1", "n3")).average()
+    val unlinked = listOf(dist("n1", "n7"), dist("n4", "n9"), dist("n5", "n11")).average()
+    assertTrue("linked $linked should be shorter than unlinked $unlinked", linked < unlinked)
+    assertTrue(first.values.all { it.x in -500f..500f && it.y in -500f..500f })
+  }
+
+  @Test
+  fun `the context prompt names the context by slug`() {
+    val prompt = somarkContextPrompt(SomarkContext(id = "c1", slug = "arbiter-strategy", title = "Arbiter"))
+    assertTrue(prompt.contains("\"arbiter-strategy\" with somark_get_context"))
+  }
 
   @Test
   fun `wiki links render as their label`() {
