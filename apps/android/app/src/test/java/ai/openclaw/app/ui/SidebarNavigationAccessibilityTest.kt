@@ -266,7 +266,7 @@ class SidebarNavigationAccessibilityTest {
       assertTrue(popup.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)))
     }
     assertDefaultRows()
-    assertPersisted(listOf("home", "threads", "skills", "work"), listOf("home", "threads", "skills", "work"))
+    assertPersisted(listOf("home", "threads", "skills", "work"), listOf("home", "threads", "skills", "work", "vault"))
     capture("reset-sidebar")
   }
 
@@ -345,13 +345,13 @@ class SidebarNavigationAccessibilityTest {
 
   private fun assertDefaultRows() {
     val rows =
-      listOf("Home", "Threads", "Skills", "Overview").map {
+      listOf("Home", "Threads", "Skills", "Overview", "Vault").map {
         sidebarRow(it)
           .assertIsDisplayed()
           .fetchSemanticsNode()
           .positionInRoot.y
       }
-    assertTrue("Default pages are Home, Threads, Skills, Overview", rows.zipWithNext().all { (a, b) -> a < b })
+    assertTrue("Default pages are Home, Threads, Skills, Overview, Vault", rows.zipWithNext().all { (a, b) -> a < b })
     sidebarRow("Settings").assertDoesNotExist()
   }
 

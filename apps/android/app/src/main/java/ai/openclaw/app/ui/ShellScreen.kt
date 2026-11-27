@@ -113,6 +113,7 @@ internal enum class Tab {
   ProvidersModels,
   Files,
   Dashboard,
+  Vault,
 }
 
 private val overviewListRowMinHeight = 54.dp
@@ -340,6 +341,10 @@ fun ShellScreen(
                 viewModel = viewModel,
                 onBack = nav::back,
               )
+            }
+
+            Tab.Vault -> {
+              SomarkVaultScreen(showSidebarButton = !permanentSidebar, onOpenSidebar = openSidebar)
             }
 
             Tab.Dashboard -> {

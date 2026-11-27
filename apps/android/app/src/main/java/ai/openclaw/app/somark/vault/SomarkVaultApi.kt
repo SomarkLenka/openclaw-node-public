@@ -1,0 +1,373 @@
+package ai.openclaw.app.somark.vault
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+internal sealed interface SomarkVaultCredential {
+  fun apply(builder: Request.Builder)
+
+  class ServiceToken(
+    private val clientId: String,
+    private val clientSecret: String,
+  ) : SomarkVaultCredential {
+    override fun apply(builder: Request.Builder) {
+      builder.header("CF-Access-Client-Id", clientId).header("CF-Access-Client-Secret", clientSecret)
+    }
+
+    override fun toString(): String = "ServiceToken(<redacted>)"
+  }
+}
+
+/** Vocabulary fixed by the somark.org Worker (`GET /api/schema`). */
+internal object SomarkVaultSchema {
+  val categories = listOf("Research", "Projects", "People", "Operations", "Reference", "Archive")
+  val statuses = listOf("draft", "published", "archived")
+  val kinds = listOf("page", "project", "note", "task", "decision", "meeting", "reference", "document")
+  val taskStatuses = listOf("backlog", "todo", "doing", "blocked", "done")
+  val priorities = listOf("low", "normal", "high", "urgent")
+}
+
+@Serializable
+internal data class SomarkEntry(
+  val id: String,
+  val slug: String = "",
+  val title: String = "",
+  val summary: String = "",
+  val content: String? = null,
+  val category: String = "Reference",
+  val tags: List<String> = emptyList(),
+  val status: String = "published",
+  val kind: String = "page",
+  @SerialName("parent_id") val parentId: String? = null,
+  val icon: String = "",
+  @SerialName("task_status") val taskStatus: String = "",
+  val priority: String = "",
+  @SerialName("due_at") val dueAt: String? = null,
+  @SerialName("source_url") val sourceUrl: String = "",
+  val revision: Int = 1,
+  @SerialName("created_at") val createdAt: String? = null,
+  @SerialName("updated_at") val updatedAt: String? = null,
+  @SerialName("updated_by") val updatedBy: String? = null,
+)
+
+@Serializable
+internal data class SomarkAttachment(
+  val id: String,
+  @SerialName("object_key") val objectKey: String,
+  val filename: String = "",
+  @SerialName("content_type") val contentType: String = "",
+  val size: Long = 0,
+)
+
+@Serializable
+internal data class SomarkEntryDetail(
+  val entry: SomarkEntry,
+  val attachments: List<SomarkAttachment> = emptyList(),
+)
+
+@Serializable
+internal data class SomarkWorkspace(
+  val entries: List<SomarkEntry> = emptyList(),
+  val tasks: List<SomarkEntry> = emptyList(),
+)
+
+@Serializable
+internal data class SomarkLink(
+  val id: String,
+  @SerialName("target_id") val targetId: String? = null,
+  @SerialName("source_id") val sourceId: String? = null,
+  @SerialName("target_ref") val targetRef: String? = null,
+  val relation: String = "wikilink",
+  val title: String? = null,
+  val kind: String? = null,
+)
+
+@Serializable
+internal data class SomarkChild(
+  val id: String,
+  val title: String = "",
+  val kind: String = "page",
+  @SerialName("task_status") val taskStatus: String? = null,
+)
+
+@Serializable
+internal data class SomarkEntryGraph(
+  val outgoing: List<SomarkLink> = emptyList(),
+  val backlinks: List<SomarkLink> = emptyList(),
+  val children: List<SomarkChild> = emptyList(),
+)
+
+/** The fields a create or edit sends. Null means "leave as is" on an edit. */
+internal data class SomarkEntryDraft(
+  val title: String,
+  val summary: String,
+  val content: String,
+  val category: String,
+  val kind: String,
+  val status: String,
+  val tags: List<String>,
+  val parentId: String?,
+  val taskStatus: String,
+  val priority: String,
+  val dueAt: String?,
+) {
+  fun toJson(expectedRevision: Int? = null): JsonObject =
+    buildJsonObject {
+      put("title", JsonPrimitive(title.trim()))
+      put("summary", JsonPrimitive(summary.trim()))
+      put("content", JsonPrimitive(content))
+      put("category", JsonPrimitive(category))
+      put("kind", JsonPrimitive(kind))
+      put("status", JsonPrimitive(status))
+      put("tags", JsonArray(tags.map { JsonPrimitive(it) }))
+      put("parent_id", parentId?.let { JsonPrimitive(it) } ?: JsonNull)
+      put("task_status", JsonPrimitive(if (kind == "task") taskStatus else ""))
+      put("priority", JsonPrimitive(if (kind == "task") priority else ""))
+      put("due_at", dueAt?.trim()?.takeIf { it.isNotEmpty() }?.let { JsonPrimitive(it) } ?: JsonNull)
+      expectedRevision?.let { put("expected_revision", JsonPrimitive(it)) }
+    }
+
+  companion object {
+    fun from(entry: SomarkEntry): SomarkEntryDraft =
+      SomarkEntryDraft(
+        title = entry.title,
+        summary = entry.summary,
+        content = entry.content.orEmpty(),
+        category = entry.category,
+        kind = entry.kind,
+        status = entry.status,
+        tags = entry.tags,
+        parentId = entry.parentId,
+        taskStatus = entry.taskStatus.ifEmpty { "todo" },
+        priority = entry.priority.ifEmpty { "normal" },
+        dueAt = entry.dueAt,
+      )
+
+    fun blank(
+      kind: String,
+      parentId: String? = null,
+    ): SomarkEntryDraft =
+      SomarkEntryDraft(
+        title = "",
+        summary = "",
+        content = "",
+        category = if (kind == "task") "Projects" else "Reference",
+        kind = kind,
+        status = "published",
+        tags = emptyList(),
+        parentId = parentId,
+        taskStatus = "todo",
+        priority = "normal",
+        dueAt = null,
+      )
+
+    fun parseTags(text: String): List<String> =
+      text
+        .split(',')
+        .map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+  }
+}
+
+internal data class SomarkWriteResult(
+  val id: String,
+  val revision: Int,
+)
+
+internal class SomarkVaultException(
+  val kind: Kind,
+  message: String,
+  val currentRevision: Int? = null,
+) : Exception(message) {
+  enum class Kind { NotConfigured, Unauthorized, Forbidden, NotFound, Conflict, Invalid, Network, Server }
+}
+
+/**
+ * REST client for api.somark.org (contract at https://somark.org/llms.txt). Every write sends
+ * `X-Somark-Intent: write`; edits send `expected_revision` so a concurrent edit on the web or by
+ * an agent surfaces as [SomarkVaultException.Kind.Conflict] instead of being overwritten.
+ */
+internal class SomarkVaultApi(
+  private val credential: () -> SomarkVaultCredential?,
+  private val baseUrl: HttpUrl = DEFAULT_BASE_URL.toHttpUrl(),
+  private val client: OkHttpClient = defaultClient,
+) {
+  suspend fun workspace(): SomarkWorkspace = decode(get(url("api", "workspace")))
+
+  suspend fun search(
+    query: String,
+    limit: Int = 50,
+  ): List<SomarkEntry> {
+    val url =
+      url("api", "entries")
+        .newBuilder()
+        .addQueryParameter("q", query.take(100))
+        .addQueryParameter("limit", limit.coerceIn(1, 100).toString())
+        .build()
+    val body = get(url)
+    return json.decodeFromJsonElement(EntryList.serializer(), body).entries
+  }
+
+  suspend fun entry(id: String): SomarkEntryDetail = decode(get(url("api", "entries", id)))
+
+  suspend fun entryGraph(id: String): SomarkEntryGraph = decode(get(url("api", "entries", id, "graph")))
+
+  suspend fun create(draft: SomarkEntryDraft): SomarkWriteResult = writeResult(send("POST", url("api", "entries"), draft.toJson()))
+
+  suspend fun update(
+    id: String,
+    draft: SomarkEntryDraft,
+    expectedRevision: Int,
+  ): SomarkWriteResult = writeResult(send("PATCH", url("api", "entries", id), draft.toJson(expectedRevision)))
+
+  /** A partial edit, such as moving a task between board columns. */
+  suspend fun patch(
+    id: String,
+    fields: JsonObject,
+    expectedRevision: Int,
+  ): SomarkWriteResult =
+    writeResult(
+      send(
+        "PATCH",
+        url("api", "entries", id),
+        JsonObject(fields + ("expected_revision" to JsonPrimitive(expectedRevision))),
+      ),
+    )
+
+  suspend fun delete(id: String) {
+    send("DELETE", url("api", "entries", id), null)
+  }
+
+  private fun url(vararg segments: String): HttpUrl =
+    baseUrl
+      .newBuilder()
+      .apply { segments.forEach { addPathSegment(it) } }
+      .build()
+
+  private inline fun <reified T> decode(element: JsonElement): T = json.decodeFromJsonElement(serializer<T>(), element)
+
+  private fun writeResult(element: JsonElement): SomarkWriteResult {
+    val obj = element.jsonObject
+    return SomarkWriteResult(
+      id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+      revision = obj["revision"]?.jsonPrimitive?.intOrNull ?: 1,
+    )
+  }
+
+  private suspend fun get(url: HttpUrl): JsonElement = execute(Request.Builder().url(url).get())
+
+  private suspend fun send(
+    method: String,
+    url: HttpUrl,
+    body: JsonObject?,
+  ): JsonElement {
+    val requestBody = (body?.toString() ?: "").toRequestBody(jsonMediaType)
+    return execute(
+      Request
+        .Builder()
+        .url(url)
+        .header("X-Somark-Intent", "write")
+        .method(method, if (method == "DELETE" && body == null) null else requestBody),
+    )
+  }
+
+  private suspend fun execute(builder: Request.Builder): JsonElement {
+    val auth =
+      credential()
+        ?: throw SomarkVaultException(SomarkVaultException.Kind.NotConfigured, "The gateway has not given this phone a somark.org token yet.")
+    auth.apply(builder)
+    builder.header("Accept", "application/json")
+    return withContext(Dispatchers.IO) {
+      try {
+        client.newCall(builder.build()).execute().use { response ->
+          val text = response.body.string()
+          val parsed = runCatching { json.parseToJsonElement(text) }.getOrNull()
+          if (response.isSuccessful && parsed != null) return@use parsed
+          throw failure(response.code, parsed, response.header("Location"))
+        }
+      } catch (error: SomarkVaultException) {
+        throw error
+      } catch (error: IOException) {
+        throw SomarkVaultException(SomarkVaultException.Kind.Network, "Could not reach somark.org: ${error.message ?: "network error"}")
+      }
+    }
+  }
+
+  companion object {
+    const val DEFAULT_BASE_URL = "https://api.somark.org/"
+
+    private val json = Json { ignoreUnknownKeys = true }
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    // Access answers an unauthenticated call with a redirect to its login page. Never follow it:
+    // the token headers must not travel to another host, and the login page is not JSON.
+    private val defaultClient: OkHttpClient =
+      OkHttpClient
+        .Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .callTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    @Serializable
+    private data class EntryList(
+      val entries: List<SomarkEntry> = emptyList(),
+    )
+
+    internal fun failure(
+      code: Int,
+      body: JsonElement?,
+      location: String?,
+    ): SomarkVaultException {
+      val obj = body as? JsonObject
+      val error = (obj?.get("error") as? JsonPrimitive)?.contentOrNull
+      val hint = (obj?.get("hint") as? JsonPrimitive)?.contentOrNull
+      val details = (obj?.get("details") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+      return when {
+        code in 300..399 || code == 401 || (code == 403 && obj == null) ->
+          SomarkVaultException(
+            SomarkVaultException.Kind.Unauthorized,
+            if (location?.contains("cloudflareaccess.com") == true || code == 403) {
+              "somark.org did not accept this phone's token. Ask the gateway to send a new one."
+            } else {
+              "somark.org refused the request (HTTP $code)."
+            },
+          )
+        code == 403 -> SomarkVaultException(SomarkVaultException.Kind.Forbidden, hint ?: error ?: "Not allowed for this phone's token.")
+        code == 404 -> SomarkVaultException(SomarkVaultException.Kind.NotFound, "That page no longer exists.")
+        code == 409 && error == "revision_conflict" ->
+          SomarkVaultException(
+            SomarkVaultException.Kind.Conflict,
+            "Someone else changed this page since you opened it.",
+            currentRevision = (obj?.get("current_revision") as? JsonPrimitive)?.intOrNull,
+          )
+        code == 409 || code == 422 || code == 400 ->
+          SomarkVaultException(SomarkVaultException.Kind.Invalid, details.joinToString("; ").ifEmpty { hint ?: error ?: "somark.org rejected the change." })
+        else -> SomarkVaultException(SomarkVaultException.Kind.Server, "somark.org had a problem (HTTP $code). Try again.")
+      }
+    }
+  }
+}
