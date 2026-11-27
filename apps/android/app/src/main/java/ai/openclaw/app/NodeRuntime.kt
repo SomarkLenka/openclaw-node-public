@@ -1129,6 +1129,15 @@ class NodeRuntime internal constructor(
           ai.openclaw.app.somark.SomarkCalls.END_COMMAND to { _ ->
             withContext(Dispatchers.Main) { ai.openclaw.app.somark.SomarkCalls.handleEnd() }
           },
+          ai.openclaw.app.somark.vault.SomarkVaultCredentials.SET_COMMAND to { params ->
+            ai.openclaw.app.somark.vault.SomarkVaultCredentials.handleSet(appContext, params)
+          },
+          ai.openclaw.app.somark.vault.SomarkVaultCredentials.CLEAR_COMMAND to { _ ->
+            ai.openclaw.app.somark.vault.SomarkVaultCredentials.handleClear(appContext)
+          },
+          ai.openclaw.app.somark.vault.SomarkVaultCredentials.STATUS_COMMAND to { _ ->
+            ai.openclaw.app.somark.vault.SomarkVaultCredentials.handleStatus(appContext)
+          },
         ),
     )
 
