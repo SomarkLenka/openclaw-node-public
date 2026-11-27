@@ -4192,7 +4192,11 @@ class NodeRuntime internal constructor(
         if (voiceCaptureOwnershipEpoch.get() != ownershipEpoch || _voiceCaptureMode.value != startAfterSuppression) return@launch
         when (startAfterSuppression) {
           VoiceCaptureMode.ManualMic -> micCapture.setMicEnabled(true)
-          VoiceCaptureMode.TalkMode -> talkMode.setEnabled(true)
+          VoiceCaptureMode.TalkMode -> {
+            // Somark: talk in the conversation on screen, with that conversation's agent.
+            talkMode.setOpenChatSessionKey(chat.sessionKey.value.takeUnless { it.trim() == "main" })
+            talkMode.setEnabled(true)
+          }
           else -> Unit
         }
       }

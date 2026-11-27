@@ -46,7 +46,8 @@ jobs:
         run: |
           ./gradlew --no-daemon :app:testThirdPartyDebugUnitTest \
             --tests 'ai.openclaw.app.somark.*' \
-            --tests 'ai.openclaw.app.node.InvokeDispatcherTest'
+            --tests 'ai.openclaw.app.node.InvokeDispatcherTest' \
+            --tests 'ai.openclaw.app.voice.TalkModeManagerTest'
 
       - name: Materialize signing keystore
         id: signing

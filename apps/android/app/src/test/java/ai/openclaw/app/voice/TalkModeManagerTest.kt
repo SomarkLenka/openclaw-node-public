@@ -113,6 +113,22 @@ import kotlin.time.Duration.Companion.seconds
 @Config(sdk = [34])
 class TalkModeManagerTest {
   @Test
+  fun talkUsesTheOpenChatUntilACallStartsAndFallsBackToThePhoneSession() {
+    val manager = createManager()
+    manager.setMainSessionKey("agent:solen:node-phone")
+    assertEquals("agent:solen:node-phone", readPrivateField(manager, "mainSessionKey"))
+
+    manager.setOpenChatSessionKey("agent:eramus:work-chat")
+    assertEquals("agent:eramus:work-chat", readPrivateField(manager, "mainSessionKey"))
+    // A later sync of the phone's own key must not pull Talk out of the open chat.
+    manager.setMainSessionKey("agent:solen:node-phone")
+    assertEquals("agent:eramus:work-chat", readPrivateField(manager, "mainSessionKey"))
+
+    manager.setOpenChatSessionKey(null)
+    assertEquals("agent:solen:node-phone", readPrivateField(manager, "mainSessionKey"))
+  }
+
+  @Test
   fun phoneRealtimeRetriesWithoutLanguageWhenOlderGatewayRejectsCreateParams() =
     runTest {
       val requestedLanguages = mutableListOf<String?>()
