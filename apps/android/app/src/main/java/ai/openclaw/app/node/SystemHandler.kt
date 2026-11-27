@@ -6,6 +6,7 @@ import ai.openclaw.app.mainActivityPendingIntent
 import ai.openclaw.app.somark.SomarkAlertLevel
 import ai.openclaw.app.somark.SomarkNotificationStyle
 import ai.openclaw.app.somark.SomarkNotificationStyles
+import ai.openclaw.app.somark.SomarkSolenCleanup
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -57,6 +58,8 @@ private class AndroidSystemNotificationPoster(
       } else {
         buildSystemNotification(appContext, ensureChannel(request.priority), request)
       }
+    // Somark: a new Solen push clears the older ones it supersedes (Important stays).
+    SomarkSolenCleanup.beforePost(appContext, style?.id)
     NotificationManagerCompat.from(appContext).notify((System.currentTimeMillis() and 0x7FFFFFFF).toInt(), notification)
   }
 

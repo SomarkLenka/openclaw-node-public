@@ -332,7 +332,7 @@ object SomarkNotificationGate {
       copy.setAllowGeneratedReplies(action.allowGeneratedReplies)
       builder.addAction(copy.build())
     }
-    builder.extras.putString("somark.originalKey", entry.key)
+    builder.extras.putString(SomarkSolenCleanup.ORIGINAL_KEY_EXTRA, entry.key)
     builder.extras.putString("somark.originalPackage", entry.packageName)
     return builder.build()
   }
