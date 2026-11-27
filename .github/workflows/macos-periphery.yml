@@ -6,6 +6,9 @@ run-name: ${{ github.workflow }} [${{ github.event_name == 'workflow_dispatch' &
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    # Somark fork: skip pull requests into somark/* branches; main still runs it.
+    branches-ignore:
+      - "somark/**"
   workflow_dispatch:
   workflow_call:
     inputs:
