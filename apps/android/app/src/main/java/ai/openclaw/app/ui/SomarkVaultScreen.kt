@@ -73,7 +73,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
-private enum class VaultView { Pages, Tasks, Graph, Contexts }
+private enum class VaultView { Pages, Tasks, Graph, Contexts, Log }
 
 /** Where the Vault tab is: the list, one page, or the editor for a new or existing page. */
 private sealed interface VaultRoute {
@@ -313,12 +313,14 @@ private fun VaultHome(
             options = VaultView.entries,
             selected = view,
             onSelect = { view = it },
+            maxOptionsPerRow = 5,
             optionLabel = {
               when (it) {
                 VaultView.Pages -> nativeString("Pages")
                 VaultView.Tasks -> nativeString("Tasks")
                 VaultView.Graph -> nativeString("Graph")
                 VaultView.Contexts -> nativeString("Contexts")
+                VaultView.Log -> nativeString("Log")
               }
             },
           )
@@ -328,6 +330,8 @@ private fun VaultHome(
 
         if (view == VaultView.Graph) {
           item { VaultGraphView(api = api, nonce = workspaceNonce, onOpen = onOpen) }
+        } else if (view == VaultView.Log) {
+          item { VaultActivityView(api = api, nonce = workspaceNonce, onOpen = onOpen) }
         } else if (view == VaultView.Contexts) {
           item { VaultContextsList(contexts = contexts, errorText = contextsError, onOpen = onOpenContext) }
         } else if (view == VaultView.Pages) {
@@ -482,6 +486,11 @@ private fun VaultPage(
   var showHistory by remember(id) { mutableStateOf(false) }
   var addRelation by remember(id) { mutableStateOf(false) }
   var graphNonce by remember(id) { mutableIntStateOf(0) }
+  var detailNonce by remember(id) { mutableIntStateOf(0) }
+
+  LaunchedEffect(detailNonce) {
+    if (detailNonce > 0) runCatching { api.entry(id) }.getOrNull()?.let { detail = it }
+  }
 
   LaunchedEffect(graphNonce) {
     if (graphNonce > 0) graph = runCatching { api.entryGraph(id) }.getOrNull()
@@ -541,12 +550,13 @@ private fun VaultPage(
           ChatMarkdown(text = vaultMarkdown(content), textColor = ClawTheme.colors.text)
         }
       }
-      detail?.attachments?.takeIf { it.isNotEmpty() }?.let { files ->
-        item { Text(text = nativeString("Attachments"), style = ClawTheme.type.section, color = ClawTheme.colors.text) }
-        items(files, key = { "file-${it.id}" }) { file ->
-          Text(text = nativeString("\${name} · \$size KB", file.filename, file.size / 1024), style = ClawTheme.type.caption, color = ClawTheme.colors.textMuted)
+      item {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(text = nativeString("Attachments"), style = ClawTheme.type.section, color = ClawTheme.colors.text, modifier = Modifier.weight(1f))
+          VaultAttachButton(api = api, entryId = entry.id, onUploaded = { detailNonce += 1 }, onError = { errorText = it })
         }
       }
+      items(detail?.attachments.orEmpty(), key = { "file-${it.id}" }) { file -> VaultAttachmentRow(api = api, file = file) }
       graph?.let { links ->
         val children = links.children
         val outgoing = links.outgoing.filter { it.targetId != null }
