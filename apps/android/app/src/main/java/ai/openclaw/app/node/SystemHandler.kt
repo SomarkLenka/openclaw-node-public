@@ -50,13 +50,17 @@ private class AndroidSystemNotificationPoster(
     if (!NotificationManagerCompat.from(appContext).areNotificationsEnabled()) {
       throw SecurityException("notifications disabled")
     }
-    val style = SomarkNotificationStyles.style(appContext, request.style)
+    // Somark: every push goes through a Somark style, so its sound is one Jagan tuned. A push
+    // without a style takes the one its priority maps to instead of Android's default sound.
+    val named = SomarkNotificationStyles.style(appContext, request.style)
+    val style = named ?: SomarkNotificationStyles.style(appContext, somarkStyleForPriority(request.priority))
     val notification =
-      if (style != null) {
-        if (!SomarkNotificationStyles.canPost(appContext, style)) throw SecurityException("notification channel disabled")
-        buildStyledSystemNotification(appContext, style, request)
-      } else {
-        buildSystemNotification(appContext, ensureChannel(request.priority), request)
+      when {
+        style == null -> buildSystemNotification(appContext, ensureChannel(request.priority), request)
+        !SomarkNotificationStyles.canPost(appContext, style) -> throw SecurityException("notification channel disabled")
+        named != null -> buildStyledSystemNotification(appContext, style, request)
+        // Unstyled: OpenClaw's own layout, on the sound and alert level of the mapped style.
+        else -> buildSystemNotification(appContext, SomarkNotificationStyles.ensureChannel(appContext, style), request)
       }
     // Somark: a new Solen push clears the older ones it supersedes (Important stays).
     SomarkSolenCleanup.beforePost(appContext, style?.id)
@@ -98,6 +102,14 @@ private class AndroidSystemNotificationPoster(
     return channelId
   }
 }
+
+/** The Somark style for a push that names only an OpenClaw priority. */
+internal fun somarkStyleForPriority(priority: String?): String =
+  when (priority.orEmpty().trim().lowercase()) {
+    "timesensitive" -> SomarkNotificationStyles.IMPORTANT
+    "passive" -> SomarkNotificationStyles.APPROVED
+    else -> SomarkNotificationStyles.UPDATE
+  }
 
 private fun isSilentSound(sound: String?): Boolean {
   val normalized = sound?.trim()?.lowercase() ?: return false

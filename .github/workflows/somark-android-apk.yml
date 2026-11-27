@@ -3,6 +3,8 @@ name: Somark Android APK
 # Builds the Somark (thirdParty flavor) APK on every push to a somark/* branch or main.
 # With the SOMARK_KEYSTORE_* secrets set it builds a signed release APK; without them it
 # builds a debug APK so the pipeline still proves the code compiles.
+# Signed APKs are also published to https://somark.org/builds (passkey-gated) when the
+# SOMARK_UPLOAD_CLIENT_ID / SOMARK_UPLOAD_CLIENT_SECRET Access service token is set.
 
 on:
   push:
@@ -47,6 +49,8 @@ jobs:
           ./gradlew --no-daemon :app:testThirdPartyDebugUnitTest \
             --tests 'ai.openclaw.app.somark.*' \
             --tests 'ai.openclaw.app.node.InvokeDispatcherTest' \
+            --tests 'ai.openclaw.app.node.SystemHandlerTest' \
+            --tests 'ai.openclaw.app.node.SystemNotificationBodyTest' \
             --tests 'ai.openclaw.app.voice.TalkModeManagerTest'
 
       - name: Materialize signing keystore
@@ -113,3 +117,47 @@ jobs:
           path: apps/android/app/build/outputs/apk/thirdParty/**/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish to somark.org/builds
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          UPLOAD_CLIENT_ID: ${{ secrets.SOMARK_UPLOAD_CLIENT_ID }}
+          UPLOAD_CLIENT_SECRET: ${{ secrets.SOMARK_UPLOAD_CLIENT_SECRET }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          client_id="$(printf '%s' "${UPLOAD_CLIENT_ID}" | tr -d '[:space:]')"
+          client_secret="$(printf '%s' "${UPLOAD_CLIENT_SECRET}" | tr -d '[:space:]')"
+          if [[ -z "${client_id}" || -z "${client_secret}" ]]; then
+            echo "::warning::SOMARK_UPLOAD_CLIENT_ID/SECRET are not set; the APK is only in the workflow artifact."
+            exit 0
+          fi
+          echo "::add-mask::${client_secret}"
+          shopt -s nullglob
+          apks=(apps/android/app/build/outputs/apk/thirdParty/release/*.apk)
+          if [[ ${#apks[@]} -ne 1 ]]; then
+            echo "::error::Expected one release APK, found ${#apks[@]}."
+            exit 1
+          fi
+          apk="${apks[0]}"
+          file="$(basename "${apk}")"
+          version="$(sed -nE 's/^openclaw-(.+)-thirdParty-release\.apk$/\1/p' <<< "${file}")"
+          sha="$(sha256sum "${apk}" | cut -d' ' -f1)"
+          query="file=$(jq -rn --arg v "${file}" '$v|@uri')&version=$(jq -rn --arg v "${version}" '$v|@uri')&commit=${GITHUB_SHA}&ref=$(jq -rn --arg v "${REF_NAME}" '$v|@uri')&run_url=$(jq -rn --arg v "${RUN_URL}" '$v|@uri')"
+          response="$(curl -sS --fail-with-body --retry 3 --retry-all-errors --max-time 600 \
+            -X PUT "https://api.somark.org/api/builds?${query}" \
+            -H "CF-Access-Client-Id: ${client_id}" \
+            -H "CF-Access-Client-Secret: ${client_secret}" \
+            -H "X-Somark-Intent: write" \
+            -H "X-Content-SHA256: ${sha}" \
+            -H "Content-Type: application/vnd.android.package-archive" \
+            --data-binary "@${apk}")"
+          echo "${response}" | jq .
+          path="$(jq -r '.download_path // empty' <<< "${response}")"
+          {
+            echo "### Somark build published"
+            echo ""
+            echo "- File: \`${file}\` (SHA-256 \`${sha}\`)"
+            echo "- Download (passkey): https://somark.org${path}"
+            echo "- All builds: https://somark.org/builds"
+          } >> "${GITHUB_STEP_SUMMARY}"

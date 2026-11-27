@@ -45,7 +45,10 @@ class SystemNotificationBodyTest {
     assertEquals(body, expandedBody?.toString())
     assertEquals(body, notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
     assertEquals("Travel reminder", notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
-    assertEquals("openclaw.system.notify.passive", notification.channelId)
+    assertEquals(
+      ai.openclaw.app.somark.SomarkNotificationStyles.channelId(ai.openclaw.app.somark.SomarkNotificationStyles.style(context, "approved")!!),
+      notification.channelId,
+    )
     assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(notification.channelId).importance)
     assertNotNull(notification.contentIntent)
   }
@@ -63,7 +66,10 @@ class SystemNotificationBodyTest {
     val notification = manager.activeNotifications.single().notification
     assertEquals("Ready", notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
     assertEquals("", notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
-    assertEquals("openclaw.system.notify.active", notification.channelId)
+    assertEquals(
+      ai.openclaw.app.somark.SomarkNotificationStyles.channelId(ai.openclaw.app.somark.SomarkNotificationStyles.style(context, "update")!!),
+      notification.channelId,
+    )
     assertNotNull(notification.contentIntent)
   }
 }
