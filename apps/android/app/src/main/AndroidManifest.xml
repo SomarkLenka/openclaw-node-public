@@ -138,6 +138,23 @@
         <activity
             android:name=".ui.chat.ChatCameraActivity"
             android:exported="false" />
+        <!-- Somark: "Save to Somark Vault" in the share sheet (somark.org through the gateway-issued token). -->
+        <activity
+            android:name=".somark.vault.SomarkVaultShareActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="Save to Somark Vault"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/*" />
+            </intent-filter>
+        </activity>
         <!-- External sender tasks must converge on one visible composer and share queue. -->
         <activity
             android:name=".MainActivity"

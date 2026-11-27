@@ -117,7 +117,7 @@ object SomarkNotificationStyles {
       SomarkNotificationStyle(IMPORTANT, null, SomarkAlertLevel.Urgent, SOUND_CHIME, SomarkVibration.Long, SomarkStyleLayout.Expanded),
       SomarkNotificationStyle(DIGEST, null, SomarkAlertLevel.Normal, SOUND_SOFT, SomarkVibration.Short, SomarkStyleLayout.Expanded),
       SomarkNotificationStyle(DELIVERY, null, SomarkAlertLevel.Normal, SOUND_PULSE, SomarkVibration.Short, SomarkStyleLayout.Compact),
-      SomarkNotificationStyle(UPDATE, null, SomarkAlertLevel.Normal, SOUND_DEFAULT, SomarkVibration.Default, SomarkStyleLayout.Compact),
+      SomarkNotificationStyle(UPDATE, null, SomarkAlertLevel.Normal, SOUND_SOFT, SomarkVibration.Short, SomarkStyleLayout.Compact),
       // Notifications the gate approved as ordinary: the original already alerted once.
       SomarkNotificationStyle(APPROVED, null, SomarkAlertLevel.Silent, SOUND_NONE, SomarkVibration.None, SomarkStyleLayout.Compact),
     )

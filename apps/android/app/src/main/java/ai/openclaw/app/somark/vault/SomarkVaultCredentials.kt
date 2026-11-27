@@ -30,9 +30,10 @@ internal object SomarkVaultCredentials {
 
   private const val PREF_KEY = "somark.vault.serviceToken"
 
-  // Access service token ids look like "<32 hex>.access"; secrets are 64 hex characters.
+  // Access service token ids look like "<32 hex>.access". Secrets are opaque and case-sensitive,
+  // so only their length and character set are checked.
   private val CLIENT_ID = Regex("^[0-9a-f]{32}\\.access$")
-  private val CLIENT_SECRET = Regex("^[0-9a-f]{64}$")
+  private val CLIENT_SECRET = Regex("^[A-Za-z0-9._~+/=-]{32,256}$")
 
   @Serializable
   internal data class Stored(
@@ -96,9 +97,9 @@ internal object SomarkVaultCredentials {
       runCatching { paramsJson?.let { json.parseToJsonElement(it).jsonObject } }.getOrNull()
         ?: return Result.failure(IllegalArgumentException("expected {clientId, clientSecret}"))
     val clientId = (params["clientId"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase().orEmpty()
-    val clientSecret = (params["clientSecret"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase().orEmpty()
+    val clientSecret = (params["clientSecret"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
     if (!CLIENT_ID.matches(clientId)) return Result.failure(IllegalArgumentException("clientId must be a Cloudflare Access service token id (<32 hex>.access)"))
-    if (!CLIENT_SECRET.matches(clientSecret)) return Result.failure(IllegalArgumentException("clientSecret must be 64 hex characters"))
+    if (!CLIENT_SECRET.matches(clientSecret)) return Result.failure(IllegalArgumentException("clientSecret must be the Access service token secret (32 to 256 characters, no spaces)"))
     return Result.success(clientId to clientSecret)
   }
 

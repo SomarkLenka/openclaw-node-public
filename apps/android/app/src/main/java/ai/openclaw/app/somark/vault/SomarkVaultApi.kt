@@ -19,6 +19,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -206,6 +208,100 @@ internal fun somarkContextPrompt(context: SomarkContext): String =
     "unless I ask you to search elsewhere. When I ask for edits, read the current document first and update it with somark_save_page " +
     "using target_id_or_slug and expected_revision so concurrent changes are not overwritten."
 
+@Serializable
+internal data class SomarkEvent(
+  val seq: Long = 0,
+  val id: String,
+  val type: String = "",
+  val source: String = "",
+  val level: String = "info",
+  val scope: String? = null,
+  @SerialName("entry_id") val entryId: String? = null,
+  val message: String = "",
+  @SerialName("occurred_at") val occurredAt: String = "",
+  @SerialName("client_id") val clientId: String = "",
+)
+
+@Serializable
+internal data class SomarkEventPage(
+  val events: List<SomarkEvent> = emptyList(),
+  @SerialName("next_cursor") val nextCursor: Long? = null,
+)
+
+internal data class SomarkUpload(
+  val entryId: String,
+  val attachmentId: String,
+  val filename: String,
+)
+
+@Serializable
+internal data class SomarkSite(
+  val slug: String,
+  val title: String = "",
+  val description: String? = null,
+  @SerialName("endpoint_host") val endpointHost: String? = null,
+  @SerialName("published_version_id") val publishedVersionId: String? = null,
+  @SerialName("published_at") val publishedAt: String? = null,
+  @SerialName("version_count") val versionCount: Int = 0,
+  @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+@Serializable
+internal data class SomarkSiteVersion(
+  val id: String,
+  val message: String? = null,
+  @SerialName("created_at") val createdAt: String? = null,
+  @SerialName("created_by") val createdBy: String? = null,
+  @SerialName("file_count") val fileCount: Int = 0,
+  @SerialName("total_bytes") val totalBytes: Long = 0,
+)
+
+@Serializable
+internal data class SomarkSiteDetail(
+  val project: SomarkSite,
+  val versions: List<SomarkSiteVersion> = emptyList(),
+)
+
+@Serializable
+private data class SomarkSiteList(
+  val sites: List<SomarkSite> = emptyList(),
+)
+
+@Serializable
+internal data class SomarkShareUser(
+  val id: String,
+  val username: String = "",
+  @SerialName("display_name") val displayName: String? = null,
+  @SerialName("active_from") val activeFrom: String? = null,
+  @SerialName("active_until") val activeUntil: String? = null,
+  val disabled: Int = 0,
+)
+
+@Serializable
+internal data class SomarkShareGrant(
+  val id: String,
+  @SerialName("user_id") val userId: String = "",
+  @SerialName("entry_id") val entryId: String = "",
+  @SerialName("expires_at") val expiresAt: String = "",
+  val username: String = "",
+  val title: String = "",
+)
+
+@Serializable
+internal data class SomarkShareEntry(
+  val id: String,
+  val title: String = "",
+  val category: String = "",
+  val shareable: Int = 0,
+)
+
+@Serializable
+internal data class SomarkSharing(
+  val users: List<SomarkShareUser> = emptyList(),
+  val grants: List<SomarkShareGrant> = emptyList(),
+  val entries: List<SomarkShareEntry> = emptyList(),
+)
+
 /** The fields a create or edit sends. Null means "leave as is" on an edit. */
 internal data class SomarkEntryDraft(
   val title: String,
@@ -324,6 +420,16 @@ internal class SomarkVaultApi(
 
   suspend fun create(draft: SomarkEntryDraft): SomarkWriteResult = writeResult(send("POST", url("api", "entries"), draft.toJson()))
 
+  /** Creates a page and records where its content came from (a shared link, for example). */
+  suspend fun createWithSource(
+    draft: SomarkEntryDraft,
+    sourceUrl: String?,
+  ): SomarkWriteResult {
+    val body = draft.toJson()
+    val withSource = if (sourceUrl.isNullOrBlank()) body else JsonObject(body + ("source_url" to JsonPrimitive(sourceUrl.take(2000))))
+    return writeResult(send("POST", url("api", "entries"), withSource))
+  }
+
   suspend fun update(
     id: String,
     draft: SomarkEntryDraft,
@@ -392,6 +498,205 @@ internal class SomarkVaultApi(
     send("PUT", url("api", "contexts", id, "selection"), buildJsonObject { put("entry_ids", JsonArray(entryIds.take(50).map { JsonPrimitive(it) })) })
   }
 
+  /** The append-only somark.org event log, newest first. `type` may end in `*` for a prefix match. */
+  suspend fun events(
+    type: String? = null,
+    level: String? = null,
+    query: String? = null,
+    cursor: Long? = null,
+    limit: Int = 100,
+  ): SomarkEventPage {
+    val url =
+      url("api", "events")
+        .newBuilder()
+        .apply {
+          type?.trim()?.takeIf { it.isNotEmpty() }?.let { addQueryParameter("type", it) }
+          level?.let { addQueryParameter("level", it) }
+          query?.trim()?.takeIf { it.isNotEmpty() }?.let { addQueryParameter("q", it.take(100)) }
+          cursor?.let { addQueryParameter("cursor", it.toString()) }
+          addQueryParameter("limit", limit.coerceIn(1, 500).toString())
+        }.build()
+    return decode(get(url))
+  }
+
+  /**
+   * Uploads a file (25 MiB at most). With [entryId] it is attached to that page; without, the
+   * Worker creates a page titled [title] (or the file name) to hold it.
+   */
+  suspend fun upload(
+    filename: String,
+    contentType: String,
+    bytes: ByteArray,
+    entryId: String? = null,
+    title: String? = null,
+    tags: List<String> = emptyList(),
+  ): SomarkUpload {
+    if (bytes.size > MAX_UPLOAD_BYTES) {
+      throw SomarkVaultException(SomarkVaultException.Kind.Invalid, "Files can be at most 25 MB.")
+    }
+    val body =
+      MultipartBody
+        .Builder()
+        .setType(MultipartBody.FORM)
+        .addFormDataPart("file", filename, bytes.toRequestBody(contentType.toMediaTypeOrNull()))
+        .apply {
+          entryId?.let { addFormDataPart("entry_id", it) }
+          title?.trim()?.takeIf { it.isNotEmpty() }?.let { addFormDataPart("title", it) }
+          if (tags.isNotEmpty()) addFormDataPart("tags", tags.joinToString(","))
+        }.build()
+    val obj = execute(Request.Builder().url(url("api", "upload")).header("X-Somark-Intent", "write").post(body)).jsonObject
+    return SomarkUpload(
+      entryId = obj["entry_id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+      attachmentId = obj["attachment_id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+      filename = obj["filename"]?.jsonPrimitive?.contentOrNull ?: filename,
+    )
+  }
+
+  /** Downloads an attachment (`GET /files/{object_key}`). */
+  suspend fun file(objectKey: String): ByteArray {
+    val auth =
+      credential()
+        ?: throw SomarkVaultException(SomarkVaultException.Kind.NotConfigured, "The gateway has not given this phone a somark.org token yet.")
+    val builder = Request.Builder().url(baseUrl.newBuilder().addPathSegment("files").addPathSegments(objectKey).build())
+    auth.apply(builder)
+    return withContext(Dispatchers.IO) {
+      try {
+        client.newCall(builder.build()).execute().use { response ->
+          if (!response.isSuccessful) throw failure(response.code, null, response.header("Location"))
+          response.body.bytes()
+        }
+      } catch (error: SomarkVaultException) {
+        throw error
+      } catch (error: IOException) {
+        throw SomarkVaultException(SomarkVaultException.Kind.Network, "Could not reach somark.org: ${error.message ?: "network error"}")
+      }
+    }
+  }
+
+  suspend fun sites(): List<SomarkSite> = decode<SomarkSiteList>(get(url("api", "sites"))).sites
+
+  suspend fun site(slug: String): SomarkSiteDetail = decode(get(url("api", "sites", slug)))
+
+  /** The text of one file in a site version (index.html for the editor and preview). */
+  suspend fun siteFileText(
+    slug: String,
+    versionId: String,
+    path: String = "index.html",
+  ): String {
+    val auth =
+      credential()
+        ?: throw SomarkVaultException(SomarkVaultException.Kind.NotConfigured, "The gateway has not given this phone a somark.org token yet.")
+    val builder =
+      Request.Builder().url(
+        url("api", "sites", slug, "versions", versionId, "files").newBuilder().addPathSegments(path).build(),
+      )
+    auth.apply(builder)
+    return withContext(Dispatchers.IO) {
+      try {
+        client.newCall(builder.build()).execute().use { response ->
+          if (!response.isSuccessful) throw failure(response.code, null, response.header("Location"))
+          response.body.string()
+        }
+      } catch (error: SomarkVaultException) {
+        throw error
+      } catch (error: IOException) {
+        throw SomarkVaultException(SomarkVaultException.Kind.Network, "Could not reach somark.org: ${error.message ?: "network error"}")
+      }
+    }
+  }
+
+  /** Saves an immutable single-file version; publishes it only when [publish] is true. Returns the version id. */
+  suspend fun saveSiteVersion(
+    slug: String,
+    html: String,
+    message: String,
+    publish: Boolean,
+  ): String {
+    val obj =
+      send(
+        "POST",
+        url("api", "sites", slug, "versions"),
+        buildJsonObject {
+          put("html", JsonPrimitive(html))
+          put("message", JsonPrimitive(message.trim()))
+          put("publish", JsonPrimitive(publish))
+        },
+      ).jsonObject
+    return (obj["version_id"] ?: obj["id"])?.jsonPrimitive?.contentOrNull.orEmpty()
+  }
+
+  /** Publishes (or rolls back to) an existing version. */
+  suspend fun publishSiteVersion(
+    slug: String,
+    versionId: String,
+  ) {
+    send("POST", url("api", "sites", slug, "publish"), buildJsonObject { put("version_id", JsonPrimitive(versionId)) })
+  }
+
+  /** Sharing admin. Owner-only on the Worker unless this phone's client is a sharing delegate. */
+  suspend fun sharing(): SomarkSharing = decode(get(url("api", "admin")))
+
+  suspend fun setShareable(
+    entryId: String,
+    shareable: Boolean,
+  ) {
+    send("PATCH", url("api", "admin", "entries", entryId), buildJsonObject { put("shareable", JsonPrimitive(shareable)) })
+  }
+
+  suspend fun createShareUser(
+    username: String,
+    displayName: String,
+    password: String,
+    activeUntil: String?,
+  ) {
+    send(
+      "POST",
+      url("api", "admin", "users"),
+      buildJsonObject {
+        put("username", JsonPrimitive(username.trim().lowercase()))
+        put("display_name", JsonPrimitive(displayName.trim()))
+        put("password", JsonPrimitive(password))
+        activeUntil?.takeIf { it.isNotBlank() }?.let { put("active_until", JsonPrimitive(it.trim())) }
+      },
+    )
+  }
+
+  suspend fun setShareUserDisabled(
+    user: SomarkShareUser,
+    disabled: Boolean,
+  ) {
+    send(
+      "PATCH",
+      url("api", "admin", "users", user.id),
+      buildJsonObject {
+        put("disabled", JsonPrimitive(disabled))
+        // The Worker rewrites both window ends on every PATCH, so send the current ones back.
+        user.activeFrom?.let { put("active_from", JsonPrimitive(it)) }
+        user.activeUntil?.let { put("active_until", JsonPrimitive(it)) }
+      },
+    )
+  }
+
+  suspend fun grantShare(
+    userId: String,
+    entryId: String,
+    expiresAt: String,
+  ) {
+    send(
+      "POST",
+      url("api", "admin", "grants"),
+      buildJsonObject {
+        put("user_id", JsonPrimitive(userId))
+        put("entry_id", JsonPrimitive(entryId))
+        put("expires_at", JsonPrimitive(expiresAt))
+      },
+    )
+  }
+
+  suspend fun revokeShare(grantId: String) {
+    send("DELETE", url("api", "admin", "grants", grantId), null)
+  }
+
   suspend fun delete(id: String) {
     send("DELETE", url("api", "entries", id), null)
   }
@@ -453,6 +758,7 @@ internal class SomarkVaultApi(
 
   companion object {
     const val DEFAULT_BASE_URL = "https://api.somark.org/"
+    const val MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
     private val json = Json { ignoreUnknownKeys = true }
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
