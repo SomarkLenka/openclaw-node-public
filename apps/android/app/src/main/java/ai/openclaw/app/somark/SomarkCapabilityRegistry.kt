@@ -87,6 +87,7 @@ object SomarkCapabilityRegistry {
         listOf(SomarkVaultCredentials.SET_COMMAND, SomarkVaultCredentials.CLEAR_COMMAND, SomarkVaultCredentials.STATUS_COMMAND),
         SomarkPrivilegeLevel.Install,
       ),
+      Capability("update", "Update itself from somark.org builds", listOf(SomarkUpdater.CHECK_COMMAND), SomarkPrivilegeLevel.Install),
     )
 
   fun handleInvoke(

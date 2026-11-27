@@ -185,6 +185,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
+private const val SOMARK_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000L
 private const val LEGACY_METADATA_REFRESH_INTERVAL_MS = 30_000L
 private const val MAX_PENDING_NOTIFICATION_EVENTS = 128
 private const val NODE_APPROVAL_COMMAND_FRESH_MS = 30_000L
@@ -1137,6 +1138,9 @@ class NodeRuntime internal constructor(
           },
           ai.openclaw.app.somark.vault.SomarkVaultCredentials.STATUS_COMMAND to { _ ->
             ai.openclaw.app.somark.vault.SomarkVaultCredentials.handleStatus(appContext)
+          },
+          ai.openclaw.app.somark.SomarkUpdater.CHECK_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkUpdater.handleCheck(appContext, params, somarkUpdateAuth(), ::somarkUpdateBusy)
           },
         ),
     )
@@ -3726,6 +3730,56 @@ class NodeRuntime internal constructor(
     val id = agentId.trim().takeIf { it.isNotEmpty() } ?: return
     val placed = ai.openclaw.app.somark.SomarkCalls.placeOutgoing(appContext, id, somarkCallLabel(id), somarkCallHooks)
     if (!placed) startTalkWithAgent(id)
+  }
+
+  /** The phone's somark.org credential (pushed by the gateway), as the updater's request auth. */
+  private fun somarkUpdateAuth(): ai.openclaw.app.somark.SomarkUpdater.Auth? =
+    ai.openclaw.app.somark.vault.SomarkVaultCredentials.credential(appContext)?.let { credential ->
+      ai.openclaw.app.somark.SomarkUpdater.Auth { builder -> builder.also(credential::apply) }
+    }
+
+  /** Installing restarts the app, so it waits while a call or Talk is running. */
+  private fun somarkUpdateBusy(): Boolean =
+    ai.openclaw.app.somark.SomarkCalls.line.value != null || voiceCaptureMode.value == VoiceCaptureMode.TalkMode
+
+  /** Installs the newest build now (from the update notification), unless a call is running. */
+  fun installSomarkUpdate() {
+    scope.launch {
+      val auth = somarkUpdateAuth() ?: return@launch
+      when (val result = ai.openclaw.app.somark.SomarkUpdater.checkForUpdate(auth)) {
+        is ai.openclaw.app.somark.SomarkUpdater.Check.Available ->
+          if (somarkUpdateBusy()) {
+            ai.openclaw.app.somark.SomarkUpdater.notifyAvailable(appContext, result.build)
+          } else {
+            runCatching { ai.openclaw.app.somark.SomarkUpdater.install(appContext, auth, result.build) }
+              .onFailure { ai.openclaw.app.somark.SomarkUpdater.notifyFailed(appContext, it.message ?: "download failed") }
+          }
+        else -> Unit
+      }
+    }
+  }
+
+  init {
+    // Somark keeps itself current: check somark.org every few hours while the node runs and
+    // install a newer build straight away, or announce it if a call is in progress.
+    scope.launch {
+      delay(60_000)
+      while (true) {
+        val auth = somarkUpdateAuth()
+        if (auth != null) {
+          val result = ai.openclaw.app.somark.SomarkUpdater.checkForUpdate(auth)
+          if (result is ai.openclaw.app.somark.SomarkUpdater.Check.Available) {
+            if (somarkUpdateBusy()) {
+              ai.openclaw.app.somark.SomarkUpdater.notifyAvailable(appContext, result.build)
+            } else {
+              runCatching { ai.openclaw.app.somark.SomarkUpdater.install(appContext, auth, result.build) }
+                .onFailure { ai.openclaw.app.somark.SomarkUpdater.notifyFailed(appContext, it.message ?: "download failed") }
+            }
+          }
+        }
+        delay(SOMARK_UPDATE_INTERVAL_MS)
+      }
+    }
   }
 
   internal fun handleSomarkCallRing(paramsJson: String?): GatewaySession.InvokeResult =
