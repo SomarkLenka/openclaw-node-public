@@ -1148,6 +1148,15 @@ class NodeRuntime internal constructor(
           ai.openclaw.app.somark.vault.SomarkVaultCredentials.STATUS_COMMAND to { _ ->
             ai.openclaw.app.somark.vault.SomarkVaultCredentials.handleStatus(appContext)
           },
+          ai.openclaw.app.somark.SomarkArrangeSession.START_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkArrangeSession.handleStart(appContext, params)
+          },
+          ai.openclaw.app.somark.SomarkArrangeSession.STATUS_COMMAND to { _ ->
+            ai.openclaw.app.somark.SomarkArrangeSession.handleStatus()
+          },
+          ai.openclaw.app.somark.SomarkArrangeSession.END_COMMAND to { _ ->
+            ai.openclaw.app.somark.SomarkArrangeSession.handleEnd(appContext)
+          },
           ai.openclaw.app.somark.SomarkUpdater.CHECK_COMMAND to { params ->
             ai.openclaw.app.somark.SomarkUpdater.handleCheck(appContext, params, somarkUpdateAuth(), ::somarkUpdateBusy)
           },

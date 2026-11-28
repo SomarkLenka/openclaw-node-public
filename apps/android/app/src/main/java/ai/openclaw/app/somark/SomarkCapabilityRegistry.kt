@@ -74,10 +74,10 @@ object SomarkCapabilityRegistry {
       Capability(
         "device.organisation",
         "Organise apps and home screen",
-        emptyList(),
+        listOf(SomarkArrangeSession.START_COMMAND, SomarkArrangeSession.STATUS_COMMAND, SomarkArrangeSession.END_COMMAND),
         SomarkPrivilegeLevel.Accessibility,
         fasterPath = SomarkPrivilegeLevel.DeviceOwner,
-        fasterPathNote = "planned; device owner adds app hiding and policy control",
+        fasterPathNote = "Arrange sessions Jagan allows on the phone unlock screen control on the home screen only; device owner would add app hiding and policy control",
       ),
       Capability("connection.history", "Connection gap history", listOf(SomarkConnectionJournal.HISTORY_COMMAND), SomarkPrivilegeLevel.Install),
       Capability("call", "Ring the phone and hold agent calls", listOf(SomarkCalls.RING_COMMAND, SomarkCalls.END_COMMAND), SomarkPrivilegeLevel.Install),

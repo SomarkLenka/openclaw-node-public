@@ -3,6 +3,7 @@ package ai.openclaw.app.node
 import ai.openclaw.app.accessibility.AccessibilityActionExecutor
 import ai.openclaw.app.accessibility.AccessibilityServiceDisabledException
 import ai.openclaw.app.accessibility.ActionResult
+import ai.openclaw.app.accessibility.DragPoint
 import ai.openclaw.app.accessibility.GlobalActionName
 import ai.openclaw.app.accessibility.MobileUiAction
 import ai.openclaw.app.accessibility.MobileUiSnapshot
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
@@ -49,6 +51,7 @@ class MobileUiHandler {
         // Somark: never capture a denied app's screen. Checked before and after the capture,
         // because the foreground app can change while the snapshot is taken.
         if (isForegroundAppDenied()) return@withLock somarkDeniedError()
+        arrangeRefusal(globalAction = false)?.let { return@withLock it }
         val snapshot = executor.observe()
         if (ai.openclaw.app.somark.SomarkAppDenylist.isDenied(snapshot.packageName) || isForegroundAppDenied()) {
           executor.forget()
@@ -71,6 +74,7 @@ class MobileUiHandler {
           ?: return@withLock nodeInvokeError("INVALID_REQUEST", "expected {snapshotId,action:{type,...}}")
       // Somark: no action of any kind while a denied app is in the foreground.
       if (isForegroundAppDenied()) return@withLock somarkDeniedError()
+      arrangeRefusal(globalAction = request.action is MobileUiAction.GlobalAction)?.let { return@withLock it }
       try {
         GatewaySession.InvokeResult.ok(actionResultJson(executor.act(request.snapshotId, request.action)))
       } catch (error: CancellationException) {
@@ -82,6 +86,12 @@ class MobileUiHandler {
 
   private fun isForegroundAppDenied(): Boolean =
     ai.openclaw.app.somark.SomarkAppDenylist.isDenied(OpenClawAccessibilityService.instance?.foregroundPackageName())
+
+  /** Somark: screen control on this phone works only inside an Arrange session Jagan allowed. */
+  private fun arrangeRefusal(globalAction: Boolean): GatewaySession.InvokeResult? =
+    ai.openclaw.app.somark.SomarkArrangeSession
+      .refusal(OpenClawAccessibilityService.instance?.foregroundPackageName(), globalAction)
+      ?.let { (code, message) -> nodeInvokeError(code, message) }
 
   private fun somarkDeniedError(): GatewaySession.InvokeResult =
     nodeInvokeError("APP_BLOCKED", "the app on screen is blocked from OpenClaw on this phone")
@@ -170,6 +180,29 @@ internal fun parseMobileUiActRequest(paramsJson: String?): MobileUiActRequest? {
         )
       }
 
+      "drag" -> {
+        val points = actionParams["points"] as? JsonArray ?: return null
+        if (points.size !in 2..MAX_DRAG_POINTS) return null
+        MobileUiAction.Drag(
+          points =
+            points.mapIndexed { index, element ->
+              val point = element as? JsonObject ?: return null
+              val defaultHold =
+                when (index) {
+                  0 -> DEFAULT_DRAG_PICKUP_MS
+                  points.lastIndex -> DEFAULT_DRAG_DROP_MS
+                  else -> 0L
+                }
+              DragPoint(
+                x = parseJsonInt(point, "x") ?: return null,
+                y = parseJsonInt(point, "y") ?: return null,
+                holdMs = (point.long("holdMs") ?: defaultHold).takeIf { it in 0..MAX_DRAG_HOLD_MS } ?: return null,
+              )
+            },
+          moveMs = (actionParams.long("moveMs") ?: DEFAULT_DRAG_MOVE_MS).takeIf { it in 1..MAX_DRAG_HOLD_MS } ?: return null,
+        )
+      }
+
       "global_action" -> {
         MobileUiAction.GlobalAction(
           when (actionParams.requiredString("name")) {
@@ -192,6 +225,12 @@ internal fun parseMobileUiActRequest(paramsJson: String?): MobileUiActRequest? {
     }
   return MobileUiActRequest(snapshotId = snapshotId, action = action)
 }
+
+private const val MAX_DRAG_POINTS = 8
+private const val MAX_DRAG_HOLD_MS = 5_000L
+private const val DEFAULT_DRAG_PICKUP_MS = 800L
+private const val DEFAULT_DRAG_MOVE_MS = 400L
+private const val DEFAULT_DRAG_DROP_MS = 300L
 
 private fun actionResultJson(result: ActionResult): String =
   buildJsonObject {

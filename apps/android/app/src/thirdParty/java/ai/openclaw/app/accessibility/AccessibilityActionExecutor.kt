@@ -44,6 +44,17 @@ sealed interface MobileUiAction {
     val durationMs: Long,
   ) : MobileUiAction
 
+  /**
+   * Somark: press, hold and move, e.g. to pick up a home-screen icon and drop it elsewhere.
+   * The finger stays down through every point and holds at each for its holdMs (the first hold
+   * starts the launcher's drag; a hold at a screen edge turns the page; the last hold lets a
+   * folder or slot accept the drop).
+   */
+  data class Drag(
+    val points: List<DragPoint>,
+    val moveMs: Long,
+  ) : MobileUiAction
+
   data class GlobalAction(
     val name: GlobalActionName,
   ) : MobileUiAction
@@ -52,6 +63,12 @@ sealed interface MobileUiAction {
     val ms: Long,
   ) : MobileUiAction
 }
+
+data class DragPoint(
+  val x: Int,
+  val y: Int,
+  val holdMs: Long,
+)
 
 enum class ScrollDirection(
   val actionId: Int,
@@ -179,6 +196,7 @@ class AccessibilityActionExecutor internal constructor(
       when (action) {
         is MobileUiAction.Tap,
         is MobileUiAction.Swipe,
+        is MobileUiAction.Drag,
         -> actionPreflight(service, coordinates = true)?.let { return it }
 
         // Node actions use per-node refresh() for freshness; UI epoch gates only blind coordinates.
@@ -210,6 +228,18 @@ class AccessibilityActionExecutor internal constructor(
               .getOrElse { return ActionResult(ActionOutcomeCode.ActionRejected, "Invalid swipe gesture") }
           dispatchGesture(service, gesture)
         }
+      }
+
+      is MobileUiAction.Drag -> {
+        val strokes =
+          runCatching { dragStrokes(action) }
+            .getOrElse { return ActionResult(ActionOutcomeCode.ActionRejected, "Invalid drag: ${it.message}") }
+        var result = ActionResult(ActionOutcomeCode.Completed)
+        for (stroke in strokes) {
+          result = dispatchGesture(service, GestureDescription.Builder().addStroke(stroke).build())
+          if (result.code != ActionOutcomeCode.Completed) break
+        }
+        result
       }
 
       is MobileUiAction.Wait -> {
@@ -401,3 +431,36 @@ private fun swipeGesture(action: MobileUiAction.Swipe): GestureDescription =
       moveTo(action.x1.toFloat(), action.y1.toFloat())
       lineTo(action.x2.toFloat(), action.y2.toFloat())
     }.gesture(action.durationMs)
+
+/**
+ * One continued stroke per hold and per move, so the finger never lifts between points.
+ * Android requires each continuation to start where the previous stroke ended.
+ */
+internal fun dragStrokes(action: MobileUiAction.Drag): List<GestureDescription.StrokeDescription> {
+  require(action.points.size >= 2) { "a drag needs at least two points" }
+  require(action.moveMs > 0) { "moveMs must be positive" }
+  val steps = mutableListOf<Pair<Path, Long>>()
+  action.points.forEachIndexed { index, point ->
+    require(point.holdMs >= 0) { "holdMs cannot be negative" }
+    if (point.holdMs > 0 || index == 0) {
+      steps += Path().apply {
+        moveTo(point.x.toFloat(), point.y.toFloat())
+        lineTo(point.x.toFloat(), point.y.toFloat())
+      } to point.holdMs.coerceAtLeast(1)
+    }
+    action.points.getOrNull(index + 1)?.let { next ->
+      steps += Path().apply {
+        moveTo(point.x.toFloat(), point.y.toFloat())
+        lineTo(next.x.toFloat(), next.y.toFloat())
+      } to action.moveMs
+    }
+  }
+  val strokes = mutableListOf<GestureDescription.StrokeDescription>()
+  steps.forEachIndexed { index, (path, durationMs) ->
+    val willContinue = index < steps.lastIndex
+    strokes +=
+      strokes.lastOrNull()?.continueStroke(path, 0, durationMs, willContinue)
+        ?: GestureDescription.StrokeDescription(path, 0, durationMs, willContinue)
+  }
+  return strokes
+}
