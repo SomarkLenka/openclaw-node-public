@@ -49,15 +49,15 @@ snapshot), visible in that run's report.
 `somark-ci`, expiry as you prefer (a year is reasonable; the token cannot be edited later, only
 replaced), **Custom Scopes**, and tick only:
 
-| Resource | Scopes | Why |
-|---|---|---|
-| droplet | create, read, update, delete | create the build machine, shut it down for a snapshot, destroy it |
-| snapshot | read, delete | find the newest snapshot, rotate old ones |
-| image | read, create | boot from a snapshot or Ubuntu; `create` is a hedge, since DigitalOcean does not document which scope the snapshot action needs |
-| tag | create | tag droplets `somark-ci` and `somark-run-*` at creation |
-| ssh_key | read | attach your account's SSH keys, so DigitalOcean does not email a root password for every droplet |
-| actions | read | wait for shutdown and snapshot to finish |
-| regions, sizes, vpc | read | required by DigitalOcean for `droplet:create` |
+| Resource            | Scopes                       | Why                                                                                                                             |
+| ------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| droplet             | create, read, update, delete | create the build machine, shut it down for a snapshot, destroy it                                                               |
+| snapshot            | read, delete                 | find the newest snapshot, rotate old ones                                                                                       |
+| image               | read, create                 | boot from a snapshot or Ubuntu; `create` is a hedge, since DigitalOcean does not document which scope the snapshot action needs |
+| tag                 | create                       | tag droplets `somark-ci` and `somark-run-*` at creation                                                                         |
+| ssh_key             | read                         | attach your account's SSH keys, so DigitalOcean does not email a root password for every droplet                                |
+| actions             | read                         | wait for shutdown and snapshot to finish                                                                                        |
+| regions, sizes, vpc | read                         | required by DigitalOcean for `droplet:create`                                                                                   |
 
 The panel may add read scopes on its own; that is expected. Then:
 
@@ -91,12 +91,12 @@ SomarkLenka/openclaw-node --body do`. `--body github` or deleting the variable g
 
 ## Settings (repository variables, all optional)
 
-| Variable | Default | |
-|---|---|---|
-| `SOMARK_DO_SIZE` | `c-16` | 16 dedicated vCPU, 32 GB, $0.50/hour. Snapshots from a 200 GB disk only restore to sizes with at least 200 GB, so moving down to `c-8` needs a fresh bootstrap (delete the snapshots first). |
-| `SOMARK_DO_REGION` | `blr1` | A region without a snapshot bootstraps from Ubuntu on its first run. |
-| `SOMARK_DO_SNAPSHOT_KEEP` | `2` | Snapshots kept after a refresh. |
-| `SOMARK_DO_SNAPSHOT_MAX_AGE_DAYS` | `7` | Age that triggers a refresh. |
+| Variable                          | Default |                                                                                                                                                                                              |
+| --------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SOMARK_DO_SIZE`                  | `c-16`  | 16 dedicated vCPU, 32 GB, $0.50/hour. Snapshots from a 200 GB disk only restore to sizes with at least 200 GB, so moving down to `c-8` needs a fresh bootstrap (delete the snapshots first). |
+| `SOMARK_DO_REGION`                | `blr1`  | A region without a snapshot bootstraps from Ubuntu on its first run.                                                                                                                         |
+| `SOMARK_DO_SNAPSHOT_KEEP`         | `2`     | Snapshots kept after a refresh.                                                                                                                                                              |
+| `SOMARK_DO_SNAPSHOT_MAX_AGE_DAYS` | `7`     | Age that triggers a refresh.                                                                                                                                                                 |
 
 ## Cost
 

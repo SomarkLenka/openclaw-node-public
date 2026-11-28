@@ -26,6 +26,7 @@ runner needs no workflow forks.
    Without `gh`: copy the token from the repo's Settings > Actions > Runners > New self-hosted
    runner page, run `wsl -d Ubuntu -- bash /mnt/c/Users/scrap/dev/somark-runner/setup-wsl-runner.sh`
    and paste it at the hidden prompt.
+
 3. Keep WSL running after you log in (WSL stops an idle distro, which would take the runner
    offline):
 
@@ -33,6 +34,7 @@ runner needs no workflow forks.
    schtasks /Create /TN "Somark runner keep-alive" /SC ONLOGON /RL LIMITED /F /TR "conhost.exe --headless wsl.exe -d Ubuntu --exec sleep infinity"
    schtasks /Run /TN "Somark runner keep-alive"
    ```
+
 4. Let the workflow see whether the laptop is online. Create a fine-grained personal access token
    (github.com > Settings > Developer settings > Fine-grained tokens) for the `openclaw-node`
    repository only, with Repository permissions > Administration: Read-only. Then:
