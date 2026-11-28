@@ -1,48 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Somark agents widget: a row of page buttons over a swipeable stack of cards
-     (everything, then one card per agent). Text is set from code. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Somark agents widget: one scrolling list. The summary comes first; scrolling down reaches
+     Solen's updates, then Eramus's, each in its agent's colours. Text is set from code. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/somark_widget_bg"
-    android:orientation="vertical"
-    android:padding="10dp">
+    android:background="@drawable/somark_w_root"
+    android:padding="8dp">
 
-    <LinearLayout
+    <ListView
+        android:id="@+id/somark_widget_list"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="4dp"
-        android:paddingEnd="4dp"
-        android:paddingBottom="6dp">
-
-        <TextView
-            android:id="@+id/somark_widget_tab_0"
-            style="@style/SomarkWidgetTab" />
-
-        <TextView
-            android:id="@+id/somark_widget_tab_1"
-            style="@style/SomarkWidgetTab" />
-
-        <TextView
-            android:id="@+id/somark_widget_tab_2"
-            style="@style/SomarkWidgetTab" />
-
-        <TextView
-            android:id="@+id/somark_widget_tab_3"
-            style="@style/SomarkWidgetTab" />
-
-        <TextView
-            android:id="@+id/somark_widget_tab_4"
-            style="@style/SomarkWidgetTab" />
-    </LinearLayout>
-
-    <StackView
-        android:id="@+id/somark_widget_stack"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:loopViews="true" />
-</LinearLayout>
+        android:layout_height="match_parent"
+        android:divider="@null"
+        android:dividerHeight="0dp"
+        android:scrollbars="none" />
+</FrameLayout>

@@ -37,6 +37,8 @@ internal const val actionOpenConversationNotification =
 internal const val actionConsumeConversationNotification =
   "ai.openclaw.app.action.CONSUME_CONVERSATION_NOTIFICATION"
 internal const val actionSomarkOpenApp = "org.somark.app.action.OPEN_APP"
+internal const val actionSomarkCall = "org.somark.app.action.WIDGET_CALL"
+private const val extraSomarkAgentId = "org.somark.app.extra.WIDGET_AGENT_ID"
 internal const val actionReplyConversationNotification =
   "ai.openclaw.app.action.REPLY_CONVERSATION_NOTIFICATION"
 
@@ -129,6 +131,30 @@ internal fun conversationNotificationFillInIntent(target: ConversationNotificati
 
 /** Somark widget: a fill-in that opens the app without choosing a conversation. */
 internal fun somarkOpenAppFillInIntent(): Intent = Intent().setAction(actionSomarkOpenApp)
+
+/** Somark widgets: a fill-in (or full intent, with a component) that calls the agent. */
+internal fun somarkCallFillInIntent(agentId: String): Intent =
+  Intent()
+    .setAction(actionSomarkCall)
+    .setData("somark-widget://call/${Uri.encode(agentId)}".toUri())
+    .putExtra(extraSomarkAgentId, agentId)
+
+/**
+ * Starts a call (Talk) with the agent from a widget tap. It runs from this trampoline activity so
+ * the microphone service starts while Somark is in the foreground.
+ */
+private fun startSomarkCall(
+  context: Context,
+  app: NodeApp,
+  agentId: String,
+) {
+  NodeForegroundService.resume(context, startNow = false)
+  runCatching { NodeForegroundService.start(context) }
+  app.launchRuntimeTask {
+    runCatching { app.ensureBackgroundRuntime().callAgent(agentId) }
+      .onFailure { Log.w("SomarkWidget", "widget call failed: ${it.message}") }
+  }
+}
 
 internal fun parseConversationNotificationTrampolineIntent(intent: Intent?): ConversationNotificationTarget? {
   if (intent?.action != actionOpenConversationNotification) return null
@@ -289,6 +315,12 @@ class ConversationNotificationLaunchActivity : Activity() {
         startActivity(conversationNotificationMainIntent(this, launchToken))
       } else if (intent?.action == actionSomarkOpenApp) {
         startActivity(Intent(this, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+      } else if (intent?.action == actionSomarkCall && app != null) {
+        intent
+          .getStringExtra(extraSomarkAgentId)
+          ?.trim()
+          ?.takeIf { it.isNotEmpty() && it.length <= maxTargetPartLength }
+          ?.let { agentId -> startSomarkCall(this, app, agentId) }
       }
     }
     finish()
@@ -377,6 +409,8 @@ internal class ConversationReplyNotifier(
   ): Boolean =
     synchronized(publicationLock) {
       val target = ConversationNotificationTarget.from(owner, runId) ?: return@synchronized false
+      // Solen's widget brief only feeds the home-screen widget; it never notifies.
+      if (SomarkAgentFeed.isSummarySession(target.sessionKey)) return@synchronized false
       val text = assistantText.trim().takeIf(String::isNotEmpty) ?: return@synchronized false
       if (!canPostNotifications()) return@synchronized false
       val channelId = channelFor(target) ?: return@synchronized false

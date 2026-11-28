@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Somark chat widget (4x1): a box that opens the quick compose sheet, and a call button per agent. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/somark_w_bar"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="8dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="10dp"
+    android:paddingBottom="6dp">
+
+    <LinearLayout
+        android:id="@+id/somark_chat_field"
+        android:layout_width="0dp"
+        android:layout_height="52dp"
+        android:layout_weight="1"
+        android:background="@drawable/somark_w_field"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingEnd="6dp">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/somark_w_ic_chat"
+            android:tint="#FFA9ABB3" />
+
+        <TextView
+            android:id="@+id/somark_chat_hint"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#FFB8BAC2"
+            android:textSize="15sp" />
+
+        <ImageView
+            android:id="@+id/somark_chat_mic"
+            style="@style/SomarkWidgetIconButton"
+            android:src="@drawable/somark_w_ic_mic"
+            android:tint="#FFA9ABB3" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/somark_chat_call_0"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_marginStart="10dp">
+
+        <TextView
+            android:id="@+id/somark_chat_fallback_0"
+            style="@style/SomarkWidgetAvatarFallback" />
+
+        <ImageView
+            android:id="@+id/somark_chat_avatar_0"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no" />
+
+        <ImageView
+            android:id="@+id/somark_chat_badge_0"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="bottom|end"
+            android:background="@drawable/somark_w_call_light"
+            android:importantForAccessibility="no"
+            android:padding="5dp"
+            android:src="@drawable/somark_w_ic_call"
+            android:tint="#FF2B2418" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/somark_chat_call_1"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_marginStart="8dp">
+
+        <TextView
+            android:id="@+id/somark_chat_fallback_1"
+            style="@style/SomarkWidgetAvatarFallback" />
+
+        <ImageView
+            android:id="@+id/somark_chat_avatar_1"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no" />
+
+        <ImageView
+            android:id="@+id/somark_chat_badge_1"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="bottom|end"
+            android:background="@drawable/somark_w_call_dark"
+            android:importantForAccessibility="no"
+            android:padding="5dp"
+            android:src="@drawable/somark_w_ic_call"
+            android:tint="#FFE8EBF2" />
+    </FrameLayout>
+</LinearLayout>
