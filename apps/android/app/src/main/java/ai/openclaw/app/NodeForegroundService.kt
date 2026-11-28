@@ -135,7 +135,13 @@ class NodeForegroundService : Service() {
           )
 
       startForegroundWithTypes(
-        notification = buildNotification(title = title, text = text, actions = callActions(state, call)),
+        notification =
+          buildNotification(
+            title = title,
+            text = text,
+            actions = callActions(state, call),
+            onCall = state.connection.isConnected && state.mode == VoiceCaptureMode.TalkMode,
+          ),
       )
     }
   }
@@ -242,6 +248,7 @@ class NodeForegroundService : Service() {
                 } else {
                   nativeString("Connected")
                 },
+              onCall = voiceCaptureMode == VoiceCaptureMode.TalkMode,
             ),
         )
       }
@@ -285,12 +292,27 @@ class NodeForegroundService : Service() {
         enableVibration(false)
       }
     mgr.createNotificationChannel(channel)
+    // Somark (Jagan, Nov 28): calls get their own channel, so turning off "Somark running" hides the
+    // always-on notice without losing the mute and hang-up buttons during a call.
+    mgr.createNotificationChannel(
+      NotificationChannel(
+        CALL_CHANNEL_ID,
+        nativeString("Somark calls"),
+        NotificationManager.IMPORTANCE_LOW,
+      ).apply {
+        description = nativeString("Shown only during a Talk call, with mute and hang up.")
+        setShowBadge(false)
+        setSound(null, null)
+        enableVibration(false)
+      },
+    )
   }
 
   private fun buildNotification(
     title: String,
     text: String,
     actions: List<NotificationCompat.Action> = emptyList(),
+    onCall: Boolean = false,
   ): Notification {
     val launchPending = mainActivityPendingIntent(this, requestCode = 1)
     val visibleText = text + backgroundLocationNotificationSuffix(isBackgroundLocationActive())
@@ -305,7 +327,7 @@ class NodeForegroundService : Service() {
       )
 
     return NotificationCompat
-      .Builder(this, CHANNEL_ID)
+      .Builder(this, if (onCall) CALL_CHANNEL_ID else CHANNEL_ID)
       .setSmallIcon(SomarkIcons.smallIcon(this))
       .setContentTitle(title)
       .setContentText(visibleText)
@@ -365,6 +387,7 @@ class NodeForegroundService : Service() {
 
   companion object {
     private const val CHANNEL_ID = "somark.running"
+    private const val CALL_CHANNEL_ID = "somark.call"
     private const val LEGACY_CHANNEL_ID = "connection"
     private const val NOTIFICATION_ID = 1
 

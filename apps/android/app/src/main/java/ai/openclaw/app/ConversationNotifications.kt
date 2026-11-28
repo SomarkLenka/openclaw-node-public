@@ -2,6 +2,7 @@ package ai.openclaw.app
 
 import ai.openclaw.app.chat.ChatComposerOwner
 import ai.openclaw.app.i18n.nativeString
+import ai.openclaw.app.somark.SomarkNotificationStyles
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -361,6 +362,8 @@ internal class ConversationReplyNotifier(
       val target = ConversationNotificationTarget.from(owner, runId) ?: return@synchronized false
       val text = assistantText.trim().takeIf(String::isNotEmpty) ?: return@synchronized false
       if (!canPostNotifications()) return@synchronized false
+      val channelId = channelFor(target) ?: return@synchronized false
+      if (channelId != conversationChannelId) return@synchronized showDigest(target, channelId, text)
       val generation = checkNotNull(publicationGeneration(target, PendingIntent.FLAG_CANCEL_CURRENT))
       try {
         val contentIntent = contentPendingIntent(target)
@@ -431,7 +434,7 @@ internal class ConversationReplyNotifier(
     target: ConversationNotificationTarget,
     notification: Notification,
   ) {
-    ensureChannel()
+    if (channelFor(target) == conversationChannelId) ensureChannel()
     ensureConversationShortcut(target)
     notificationManager().notify(target.notificationTag, conversationNotificationId, notification)
   }
@@ -457,7 +460,7 @@ internal class ConversationReplyNotifier(
     generation: PendingIntent,
   ): NotificationCompat.Builder =
     NotificationCompat
-      .Builder(context, conversationChannelId)
+      .Builder(context, channelFor(target) ?: conversationChannelId)
       .setSmallIcon(ai.openclaw.app.somark.SomarkIcons.smallIcon(context))
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -544,6 +547,58 @@ internal class ConversationReplyNotifier(
   private fun canPostNotifications(): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
     return context.hasPermission(Manifest.permission.POST_NOTIFICATIONS)
+  }
+
+  /**
+   * Somark (Jagan, Nov 28): Solen's digest posts as a plain notification in the Digest style with the
+   * whole digest as big text, not as a conversation, so it sits on its own (not in the Conversations
+   * bundle) and shows expanded where Android allows. Tapping opens the digest chat.
+   */
+  private fun showDigest(
+    target: ConversationNotificationTarget,
+    channelId: String,
+    markdown: String,
+  ): Boolean {
+    val style = SomarkNotificationStyles.style(context, SomarkNotificationStyles.DIGEST) ?: return false
+    val plain =
+      markdown
+        .replace("**", "")
+        .replace(Regex("(?m)^#+\\s*"), "")
+        .replace(Regex("\n{3,}"), "\n\n")
+        .trim()
+    val lines = plain.lines()
+    val title = lines.firstOrNull()?.trim()?.takeIf(String::isNotEmpty) ?: nativeString("Notification digest")
+    val body = lines.drop(1).joinToString("\n").trim().ifEmpty { plain }
+    val builder =
+      NotificationCompat
+        .Builder(context, channelId)
+        .setSmallIcon(ai.openclaw.app.somark.SomarkIcons.smallIcon(context))
+        .setCategory(NotificationCompat.CATEGORY_STATUS)
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setContentTitle(title)
+        .setContentText(body.lineSequence().firstOrNull { it.isNotBlank() } ?: body)
+        .setContentIntent(contentPendingIntent(target))
+        .setAutoCancel(true)
+    SomarkNotificationStyles.applyLayout(builder, style, body)
+    if (style.layout == ai.openclaw.app.somark.SomarkStyleLayout.Compact) {
+      builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
+    }
+    notificationManager().notify(target.notificationTag, conversationNotificationId, builder.build())
+    return true
+  }
+
+  /**
+   * Somark (Jagan, Nov 28): messages Solen's phone controller injects (run ids "inject-…") never use
+   * the plain Chat channel, whose sound is the phone default that Jagan keeps for personal messages.
+   * The notification digest alerts in Jagan's Digest style; other injected streams (urgent,
+   * deliveries) already send their own styled push, so their chat copy stays silent.
+   */
+  private fun channelFor(target: ConversationNotificationTarget): String? {
+    if (!target.runId.startsWith("inject-")) return conversationChannelId
+    if (!target.sessionKey.endsWith("notification-digest")) return null
+    val style = SomarkNotificationStyles.style(context, SomarkNotificationStyles.DIGEST) ?: return null
+    return runCatching { SomarkNotificationStyles.ensureChannel(context, style) }.getOrNull()
   }
 
   private fun ensureChannel() {
