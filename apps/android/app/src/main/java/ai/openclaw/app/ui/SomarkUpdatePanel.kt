@@ -66,7 +66,7 @@ internal fun SomarkUpdatePanel() {
             status =
               runCatching { SomarkUpdater.install(context, auth, result.build) }
                 .fold(
-                  onSuccess = { nativeString("\$it is downloaded. Tap the Somark update notification to install it.", result.build.version) },
+                  onSuccess = { nativeString("Installing \$it. Somark will restart.", result.build.version) },
                   onFailure = { nativeString("Update failed: \$it", it.message ?: it.javaClass.simpleName) },
                 )
           }

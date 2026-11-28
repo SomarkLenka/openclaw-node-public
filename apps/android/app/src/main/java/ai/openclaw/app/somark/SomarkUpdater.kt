@@ -388,9 +388,9 @@ class SomarkUpdateReceiver : BroadcastReceiver() {
       PackageInstaller.STATUS_PENDING_USER_ACTION -> {
         @Suppress("DEPRECATION")
         val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
-        // Somark (Jagan, Nov 28): opening the installer prompt from inside the app gets blocked on the
-        // Fold, while tapping the notification from outside the app works. Every install (Check for
-        // updates, the automatic check, the gateway) therefore ends in this notification.
+        // Opening the prompt directly works while Somark is on screen; the notification covers the rest.
+        // (If it is refused, Samsung Auto Blocker is on: it blocks installs from outside the Play Store.)
+        runCatching { context.startActivity(Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         SomarkUpdater.notifyConfirm(context, confirm, version)
       }
       PackageInstaller.STATUS_SUCCESS -> Unit
