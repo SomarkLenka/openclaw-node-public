@@ -98,6 +98,27 @@ class SomarkAgentFeedTest {
   }
 
   @Test
+  fun `the summary splits a brief whose lines the gateway joined`() {
+    val state =
+      SomarkFeedState(
+        gatewayId = "gw",
+        agents = agents,
+        entries =
+          listOf(
+            entry(
+              "solen",
+              "agent:solen:widget-summary",
+              50,
+              text = "Personal: Zepto delivery is arriving; work: the lock code is unchanged. Work: Nothing new.",
+            ),
+          ),
+      )
+    val summary = SomarkAgentFeed.summary(state)
+    assertEquals("Zepto delivery is arriving; work: the lock code is unchanged.", summary.personal)
+    assertEquals("Nothing new.", summary.work)
+  }
+
+  @Test
   fun `without a brief the summary falls back to each agent's latest update`() {
     val state =
       SomarkFeedState(

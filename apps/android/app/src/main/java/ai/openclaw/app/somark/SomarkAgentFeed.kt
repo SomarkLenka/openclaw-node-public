@@ -78,6 +78,7 @@ internal object SomarkAgentFeed {
   private val headingMarks = Regex("(?m)^\\s{0,3}#{1,6}\\s*")
   private val bulletMarks = Regex("(?m)^\\s*[-*•]\\s+")
   private val whitespace = Regex("\\s+")
+  private val summaryLabel = Regex("(?<![\\p{L}])(Personal|Work):")
   private val idLike = Regex("^[0-9a-f]{8,}$", RegexOption.IGNORE_CASE)
 
   private val json = Json { ignoreUnknownKeys = true }
@@ -161,38 +162,31 @@ internal object SomarkAgentFeed {
   }
 
   /**
-   * The summary screen. Brief lines that start "Personal:" or "Work:" fill those parts (following
-   * unlabelled lines join the part above); a brief without labels fills Personal whole. The first
+   * The summary screen. Text after "Personal:" or "Work:" fills that part up to the next label;
+   * text before the first label, or a brief without labels, fills Personal. The first
    * agent is the personal one (Solen, the default), the second the work one (Eramus).
    */
   fun summary(state: SomarkFeedState): SomarkFeedSummary {
     val brief = shownEntries(state).firstOrNull { isSummarySession(it.sessionKey) }
     if (brief != null) {
-      val personal = mutableListOf<String>()
-      val work = mutableListOf<String>()
-      var current = personal
-      for (line in brief.text.lines()) {
-        val trimmed = line.trim().removePrefix("• ").trim()
-        val lower = trimmed.lowercase()
-        val labelled =
-          when {
-            lower.startsWith("personal:") -> personal
-            lower.startsWith("work:") -> work
-            else -> null
-          }
-        if (labelled != null) {
-          current = labelled
-          trimmed.substringAfter(':').trim().takeIf(String::isNotEmpty)?.let(current::add)
-        } else if (trimmed.isNotEmpty()) {
-          current.add(trimmed)
-        }
+      // Labels can sit mid-line: the gateway's sessions.list preview joins the brief's lines.
+      val labels = summaryLabel.findAll(brief.text).toList()
+      val parts = mapOf("personal" to mutableListOf<String>(), "work" to mutableListOf<String>())
+      val lead = brief.text.substring(0, labels.firstOrNull()?.range?.first ?: brief.text.length)
+      parts.getValue("personal").add(lead)
+      labels.forEachIndexed { i, label ->
+        val end = labels.getOrNull(i + 1)?.range?.first ?: brief.text.length
+        parts.getValue(label.groupValues[1].lowercase()).add(brief.text.substring(label.range.last + 1, end))
       }
-      return SomarkFeedSummary(
-        personal = personal.joinToString(" ").takeIf(String::isNotEmpty),
-        work = work.joinToString(" ").takeIf(String::isNotEmpty),
-        atMs = brief.atMs,
-        fromBrief = true,
-      )
+      fun joined(key: String) =
+        parts
+          .getValue(key)
+          .flatMap { it.lines() }
+          .map { it.trim().removePrefix("•").trim() }
+          .filter(String::isNotEmpty)
+          .joinToString(" ")
+          .takeIf(String::isNotEmpty)
+      return SomarkFeedSummary(personal = joined("personal"), work = joined("work"), atMs = brief.atMs, fromBrief = true)
     }
     val sections = sections(state)
     val personal = sections.getOrNull(0)?.entries?.firstOrNull()
