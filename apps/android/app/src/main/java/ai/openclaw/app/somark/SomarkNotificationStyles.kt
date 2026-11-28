@@ -90,7 +90,10 @@ object SomarkNotificationStyles {
   const val DELIVERY = "delivery"
   const val UPDATE = "update"
   const val APPROVED = "approved"
-  val BUILT_IN_IDS = listOf(IMPORTANT, DIGEST, DELIVERY, UPDATE, APPROVED)
+
+  /** Somark (Jagan, Nov 28): Solen and Eramus chat replies. Never the phone default sound. */
+  const val CHAT = "chat"
+  val BUILT_IN_IDS = listOf(IMPORTANT, DIGEST, DELIVERY, UPDATE, APPROVED, CHAT)
 
   const val SOUND_DEFAULT = "default"
   const val SOUND_NONE = "none"
@@ -120,6 +123,7 @@ object SomarkNotificationStyles {
       SomarkNotificationStyle(UPDATE, null, SomarkAlertLevel.Normal, SOUND_SOFT, SomarkVibration.Short, SomarkStyleLayout.Compact),
       // Notifications the gate approved as ordinary: the original already alerted once.
       SomarkNotificationStyle(APPROVED, null, SomarkAlertLevel.Silent, SOUND_NONE, SomarkVibration.None, SomarkStyleLayout.Compact),
+      SomarkNotificationStyle(CHAT, null, SomarkAlertLevel.Normal, SOUND_SOFT, SomarkVibration.Short, SomarkStyleLayout.Expanded),
     )
 
   fun styles(context: Context): StateFlow<List<SomarkNotificationStyle>> {
@@ -144,6 +148,7 @@ object SomarkNotificationStyles {
         DELIVERY -> nativeString("Delivery")
         UPDATE -> nativeString("Update")
         APPROVED -> nativeString("Approved by Solen")
+        CHAT -> nativeString("Chat replies")
         else -> style.id
       }
 

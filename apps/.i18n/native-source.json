@@ -6029,6 +6029,7 @@
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/ui/chat/SessionDiffSelection.kt","kind":"conditional-branch","surface":"android","id":"native.android.18ad088a39c7746c","source":"After"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/ui/chat/SessionDiffSelection.kt","kind":"conditional-branch","surface":"android","id":"native.android.b6b59c587196816e","source":"Before"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/somark/SomarkNotificationStyles.kt","kind":"ui-call","surface":"android","id":"native.android.6783640448a0ee68","source":"Approved by Solen"},
+    {"path":"apps/android/app/src/main/java/ai/openclaw/app/somark/SomarkNotificationStyles.kt","kind":"ui-call","surface":"android","id":"native.android.a79867ec9de49043","source":"Chat replies"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/somark/SomarkNotificationStyles.kt","kind":"ui-call","surface":"android","id":"native.android.3c0c0cef2d4fa3f2","source":"Custom sound"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/somark/SomarkNotificationStyles.kt","kind":"ui-call","surface":"android","id":"native.android.70024b69f36244e0","source":"Delivery"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/somark/SomarkNotificationStyles.kt","kind":"ui-call","surface":"android","id":"native.android.333103f923d594bf","source":"Digest"},
