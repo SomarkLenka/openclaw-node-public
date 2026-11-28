@@ -362,7 +362,8 @@ internal class ConversationReplyNotifier(
       val target = ConversationNotificationTarget.from(owner, runId) ?: return@synchronized false
       val text = assistantText.trim().takeIf(String::isNotEmpty) ?: return@synchronized false
       if (!canPostNotifications()) return@synchronized false
-      if (channelFor(target) == null) return@synchronized false
+      val channelId = channelFor(target) ?: return@synchronized false
+      if (channelId != conversationChannelId) return@synchronized showDigest(target, channelId, text)
       val generation = checkNotNull(publicationGeneration(target, PendingIntent.FLAG_CANCEL_CURRENT))
       try {
         val contentIntent = contentPendingIntent(target)
@@ -546,6 +547,45 @@ internal class ConversationReplyNotifier(
   private fun canPostNotifications(): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
     return context.hasPermission(Manifest.permission.POST_NOTIFICATIONS)
+  }
+
+  /**
+   * Somark (Jagan, Nov 28): Solen's digest posts as a plain notification in the Digest style with the
+   * whole digest as big text, not as a conversation, so it sits on its own (not in the Conversations
+   * bundle) and shows expanded where Android allows. Tapping opens the digest chat.
+   */
+  private fun showDigest(
+    target: ConversationNotificationTarget,
+    channelId: String,
+    markdown: String,
+  ): Boolean {
+    val style = SomarkNotificationStyles.style(context, SomarkNotificationStyles.DIGEST) ?: return false
+    val plain =
+      markdown
+        .replace("**", "")
+        .replace(Regex("(?m)^#+\\s*"), "")
+        .replace(Regex("\n{3,}"), "\n\n")
+        .trim()
+    val lines = plain.lines()
+    val title = lines.firstOrNull()?.trim()?.takeIf(String::isNotEmpty) ?: nativeString("Notification digest")
+    val body = lines.drop(1).joinToString("\n").trim().ifEmpty { plain }
+    val builder =
+      NotificationCompat
+        .Builder(context, channelId)
+        .setSmallIcon(ai.openclaw.app.somark.SomarkIcons.smallIcon(context))
+        .setCategory(NotificationCompat.CATEGORY_STATUS)
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setContentTitle(title)
+        .setContentText(body.lineSequence().firstOrNull { it.isNotBlank() } ?: body)
+        .setContentIntent(contentPendingIntent(target))
+        .setAutoCancel(true)
+    SomarkNotificationStyles.applyLayout(builder, style, body)
+    if (style.layout == ai.openclaw.app.somark.SomarkStyleLayout.Compact) {
+      builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
+    }
+    notificationManager().notify(target.notificationTag, conversationNotificationId, builder.build())
+    return true
   }
 
   /**

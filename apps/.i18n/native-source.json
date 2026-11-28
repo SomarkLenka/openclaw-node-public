@@ -366,6 +366,7 @@
     {"path":"apps/macos/Sources/OpenClaw/ContextRingView.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.9c6efa7dff0eea8e","source":"Context usage"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/ConversationNotifications.kt","kind":"ui-call","surface":"android","id":"native.android.527be2042f5a85e3","source":"Chat"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/ConversationNotifications.kt","kind":"ui-call","surface":"android","id":"native.android.d96df2768a3c76a6","source":"Chat failed"},
+    {"path":"apps/android/app/src/main/java/ai/openclaw/app/ConversationNotifications.kt","kind":"ui-call","surface":"android","id":"native.android.0dfa9349bdd746e9","source":"Notification digest"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/ConversationNotifications.kt","kind":"ui-call","surface":"android","id":"native.android.f59b1ef15a3e6ce6","source":"Open conversation"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/ConversationNotifications.kt","kind":"ui-call","surface":"android","id":"native.android.84244f73da2b8e3b","source":"OpenClaw"},
     {"path":"apps/android/app/src/main/java/ai/openclaw/app/ConversationNotifications.kt","kind":"ui-call","surface":"android","id":"native.android.f54ecda74b693b66","source":"Reply"},
