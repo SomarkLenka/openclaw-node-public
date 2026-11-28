@@ -302,6 +302,8 @@ class TalkModeManager internal constructor(
   // TTS creates an audio session conflict on some OEMs. Can be enabled via gateway talk config.
   private val interruptOnSpeech get() = configCache.get().value.interruptOnSpeech ?: false
   private var mainSessionKey: String = "main"
+  private var nodeSessionKey: String = "main"
+  private var openChatSessionKey: String? = null
   private val speechLocale get() = configCache.get().value.speechLocale
   private val realtimeRelayModelSupported get() = configCache.get().value.realtimeRelayModelSupported
 
@@ -419,7 +421,24 @@ class TalkModeManager internal constructor(
   fun setMainSessionKey(sessionKey: String?) {
     val trimmed = sessionKey?.trim().orEmpty()
     if (trimmed.isEmpty()) return
-    synchronized(realtimeCapturePauseLock) { mainSessionKey = trimmed }
+    synchronized(realtimeCapturePauseLock) {
+      nodeSessionKey = trimmed
+      mainSessionKey = openChatSessionKey ?: trimmed
+    }
+  }
+
+  /**
+   * Somark: Talk joins the chat that is open when it starts, so voice turns land in that
+   * conversation and its agent (Solen, Eramus, ...) answers. Null falls back to the phone's own
+   * session. Ignored while Talk runs: a live call keeps the conversation it started in.
+   */
+  fun setOpenChatSessionKey(sessionKey: String?) {
+    val trimmed = sessionKey?.trim()?.takeIf { it.isNotEmpty() }
+    synchronized(realtimeCapturePauseLock) {
+      if (_isEnabled.value) return
+      openChatSessionKey = trimmed
+      mainSessionKey = trimmed ?: nodeSessionKey
+    }
   }
 
   fun setEnabled(enabled: Boolean) {

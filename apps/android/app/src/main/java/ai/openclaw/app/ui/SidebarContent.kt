@@ -130,6 +130,7 @@ internal enum class SidebarDestination(
   Home(stableId = "home", tab = Tab.Chat, icon = ClawIcons.Chat),
   Skills(stableId = "skills", settingsRoute = SettingsRoute.Skills),
   Threads(stableId = "threads", tab = Tab.Sessions, icon = ClawIcons.Threads),
+  Vault(stableId = "vault", tab = Tab.Vault, icon = ClawIcons.Memory),
   Agents(stableId = "agents", settingsRoute = SettingsRoute.Agents),
   Automations(stableId = "automations", settingsRoute = SettingsRoute.CronJobs),
   Usage(stableId = "usage", settingsRoute = SettingsRoute.Usage),
@@ -143,6 +144,7 @@ internal fun SidebarDestination.localizedLabel(): String =
     SidebarDestination.Work -> nativeString("Overview")
     SidebarDestination.Home -> nativeString("Home")
     SidebarDestination.Threads -> nativeString("Threads")
+    SidebarDestination.Vault -> nativeString("Vault")
     else -> checkNotNull(settingsRoute).title.resolveNativeText()
   }
 

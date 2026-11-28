@@ -91,6 +91,10 @@ on:
       - "docs/**"
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+    # Somark fork: the Somark branches have their own APK workflow; full upstream CI on
+    # their PRs only occupies the runners. PRs into main (upstream tracking) still run it.
+    branches-ignore:
+      - "somark/**"
 
 permissions:
   contents: read

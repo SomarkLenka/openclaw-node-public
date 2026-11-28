@@ -2,11 +2,13 @@ package ai.openclaw.app
 
 import ai.openclaw.app.chat.ChatComposerOwner
 import ai.openclaw.app.i18n.nativeString
+import ai.openclaw.app.somark.SomarkAgentAvatars
+import ai.openclaw.app.somark.SomarkAgentFeed
+import ai.openclaw.app.somark.SomarkNotificationStyles
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -34,6 +36,7 @@ internal const val actionOpenConversationNotification =
   "ai.openclaw.app.action.OPEN_CONVERSATION_NOTIFICATION"
 internal const val actionConsumeConversationNotification =
   "ai.openclaw.app.action.CONSUME_CONVERSATION_NOTIFICATION"
+internal const val actionSomarkOpenApp = "org.somark.app.action.OPEN_APP"
 internal const val actionReplyConversationNotification =
   "ai.openclaw.app.action.REPLY_CONVERSATION_NOTIFICATION"
 
@@ -113,6 +116,19 @@ internal fun conversationNotificationLaunchIntent(
     .setAction(actionOpenConversationNotification)
     .setData(conversationNotificationIntentData(notificationIntentOpenPath, target))
     .putConversationTarget(target)
+
+/**
+ * Somark widget: the per-row fill-in for a conversation, merged into the widget's template
+ * PendingIntent for [ConversationNotificationLaunchActivity] (which holds no action or data).
+ */
+internal fun conversationNotificationFillInIntent(target: ConversationNotificationTarget): Intent =
+  Intent()
+    .setAction(actionOpenConversationNotification)
+    .setData(conversationNotificationIntentData(notificationIntentOpenPath, target))
+    .putConversationTarget(target)
+
+/** Somark widget: a fill-in that opens the app without choosing a conversation. */
+internal fun somarkOpenAppFillInIntent(): Intent = Intent().setAction(actionSomarkOpenApp)
 
 internal fun parseConversationNotificationTrampolineIntent(intent: Intent?): ConversationNotificationTarget? {
   if (intent?.action != actionOpenConversationNotification) return null
@@ -271,6 +287,8 @@ class ConversationNotificationLaunchActivity : Activity() {
       if (target != null && app != null) {
         val launchToken = app.conversationNotificationLaunchStore.put(target)
         startActivity(conversationNotificationMainIntent(this, launchToken))
+      } else if (intent?.action == actionSomarkOpenApp) {
+        startActivity(Intent(this, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
       }
     }
     finish()
@@ -361,14 +379,16 @@ internal class ConversationReplyNotifier(
       val target = ConversationNotificationTarget.from(owner, runId) ?: return@synchronized false
       val text = assistantText.trim().takeIf(String::isNotEmpty) ?: return@synchronized false
       if (!canPostNotifications()) return@synchronized false
+      val channelId = channelFor(target) ?: return@synchronized false
+      if (channelId != chatStyleChannel()) return@synchronized showDigest(target, channelId, text)
       val generation = checkNotNull(publicationGeneration(target, PendingIntent.FLAG_CANCEL_CURRENT))
       try {
         val contentIntent = contentPendingIntent(target)
-        val assistant = assistantPerson()
+        val assistant = assistantPerson(target.agentId)
         val style =
           NotificationCompat
             .MessagingStyle(Person.Builder().setName(nativeString("You")).build())
-            .setConversationTitle(nativeString("OpenClaw"))
+            .setConversationTitle(assistant.name)
             .setGroupConversation(false)
             .addMessage(text, System.currentTimeMillis(), assistant)
         post(
@@ -378,6 +398,7 @@ internal class ConversationReplyNotifier(
             .setContentText(text)
             .addPerson(assistant)
             .addAction(replyAction(target, generation))
+            .apply { SomarkAgentAvatars.circle(context, target.agentId, 192)?.let { setLargeIcon(it) } }
             .build(),
         )
         true
@@ -431,7 +452,6 @@ internal class ConversationReplyNotifier(
     target: ConversationNotificationTarget,
     notification: Notification,
   ) {
-    ensureChannel()
     ensureConversationShortcut(target)
     notificationManager().notify(target.notificationTag, conversationNotificationId, notification)
   }
@@ -457,12 +477,12 @@ internal class ConversationReplyNotifier(
     generation: PendingIntent,
   ): NotificationCompat.Builder =
     NotificationCompat
-      .Builder(context, conversationChannelId)
-      .setSmallIcon(R.mipmap.ic_launcher)
+      .Builder(context, channelFor(target) ?: chatStyleChannel() ?: conversationChannelId)
+      .setSmallIcon(ai.openclaw.app.somark.SomarkIcons.smallIcon(context))
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-      .setContentTitle(nativeString("OpenClaw"))
+      .setContentTitle(agentName(target.agentId))
       .setContentIntent(contentIntent)
       .setPublicVersion(publicVersion(contentIntent))
       .addExtras(Bundle().apply { putParcelable(extraPublicationGeneration, generation) })
@@ -476,7 +496,7 @@ internal class ConversationReplyNotifier(
   private fun publicVersion(contentIntent: PendingIntent): Notification =
     NotificationCompat
       .Builder(context, conversationChannelId)
-      .setSmallIcon(R.mipmap.ic_launcher)
+      .setSmallIcon(ai.openclaw.app.somark.SomarkIcons.smallIcon(context))
       .setContentTitle(nativeString("OpenClaw"))
       .setContentText(nativeString("Chat"))
       .setContentIntent(contentIntent)
@@ -502,7 +522,7 @@ internal class ConversationReplyNotifier(
     val remoteInput =
       RemoteInput
         .Builder(remoteInputReply)
-        .setLabel(nativeString("Reply to OpenClaw…"))
+        .setLabel(nativeString("Reply to %1\$s…", agentName(target.agentId)))
         .build()
     return NotificationCompat.Action
       .Builder(0, nativeString("Reply"), pendingIntent)
@@ -524,39 +544,106 @@ internal class ConversationReplyNotifier(
     val shortcut =
       ShortcutInfoCompat
         .Builder(context, target.shortcutId)
-        .setShortLabel(nativeString("OpenClaw"))
+        .setShortLabel(agentName(target.agentId))
         .setLongLived(true)
-        .setPerson(assistantPerson())
+        .setPerson(assistantPerson(target.agentId))
         .setLocusId(LocusIdCompat(target.shortcutId))
-        .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher))
+        .setIcon(
+          SomarkAgentAvatars.shortcutIcon(context, target.agentId)
+            ?: IconCompat.createWithResource(context, R.mipmap.ic_launcher),
+        )
         .setIntent(conversationNotificationLaunchIntent(context, target))
         .build()
     runCatching { ShortcutManagerCompat.pushDynamicShortcut(context, shortcut) }
   }
 
-  private fun assistantPerson(): Person =
+  /**
+   * Somark (Jagan, Nov 28): chat notifications speak as the agent, with its gateway avatar
+   * (cached by [SomarkAgentAvatars] whenever agents.list loads). Without a cached avatar Android
+   * draws the name's initial.
+   */
+  private fun assistantPerson(agentId: String): Person =
     Person
       .Builder()
-      .setName(nativeString("OpenClaw"))
+      .setName(agentName(agentId))
+      .setKey("agent:$agentId")
+      .setIcon(SomarkAgentAvatars.personIcon(context, agentId))
       .setBot(true)
       .build()
+
+  private fun agentName(agentId: String): String =
+    SomarkAgentFeed
+      .state(context)
+      .agents
+      .firstOrNull { it.id == agentId }
+      ?.name
+      ?: agentId.replaceFirstChar { it.uppercaseChar() }
 
   private fun canPostNotifications(): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
     return context.hasPermission(Manifest.permission.POST_NOTIFICATIONS)
   }
 
-  private fun ensureChannel() {
-    val channel =
-      NotificationChannel(
-        conversationChannelId,
-        nativeString("Chat"),
-        NotificationManager.IMPORTANCE_HIGH,
-      ).apply {
-        lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-        setShowBadge(true)
-      }
-    notificationManager().createNotificationChannel(channel)
+  /**
+   * Somark (Jagan, Nov 28): Solen's digest posts as a plain notification in the Digest style with the
+   * whole digest as big text, not as a conversation, so it sits on its own (not in the Conversations
+   * bundle) and shows expanded where Android allows. Tapping opens the digest chat.
+   */
+  private fun showDigest(
+    target: ConversationNotificationTarget,
+    channelId: String,
+    markdown: String,
+  ): Boolean {
+    val style = SomarkNotificationStyles.style(context, SomarkNotificationStyles.DIGEST) ?: return false
+    val plain =
+      markdown
+        .replace("**", "")
+        .replace(Regex("(?m)^#+\\s*"), "")
+        .replace(Regex("\n{3,}"), "\n\n")
+        .trim()
+    val lines = plain.lines()
+    val title = lines.firstOrNull()?.trim()?.takeIf(String::isNotEmpty) ?: nativeString("Notification digest")
+    val body = lines.drop(1).joinToString("\n").trim().ifEmpty { plain }
+    val builder =
+      NotificationCompat
+        .Builder(context, channelId)
+        .setSmallIcon(ai.openclaw.app.somark.SomarkIcons.smallIcon(context))
+        .setCategory(NotificationCompat.CATEGORY_STATUS)
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setContentTitle(title)
+        .setContentText(body.lineSequence().firstOrNull { it.isNotBlank() } ?: body)
+        .setContentIntent(contentPendingIntent(target))
+        .setAutoCancel(true)
+    SomarkAgentAvatars.circle(context, target.agentId, 192)?.let { builder.setLargeIcon(it) }
+    SomarkNotificationStyles.applyLayout(builder, style, body)
+    if (style.layout == ai.openclaw.app.somark.SomarkStyleLayout.Compact) {
+      builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
+    }
+    notificationManager().notify(target.notificationTag, conversationNotificationId, builder.build())
+    return true
+  }
+
+  /**
+   * Somark (Jagan, Nov 28): messages Solen's phone controller injects (run ids "inject-…") never use
+   * the plain Chat channel, whose sound is the phone default that Jagan keeps for personal messages.
+   * The notification digest alerts in Jagan's Digest style; other injected streams (urgent,
+   * deliveries) already send their own styled push, so their chat copy stays silent.
+   */
+  private fun channelFor(target: ConversationNotificationTarget): String? {
+    if (!target.runId.startsWith("inject-")) return chatStyleChannel()
+    if (!target.sessionKey.endsWith("notification-digest")) return null
+    return styleChannel(SomarkNotificationStyles.DIGEST)
+  }
+
+  /** Agent replies use Jagan's "Chat replies" style; with no style there is no notification, never a default sound. */
+  private fun chatStyleChannel(): String? = styleChannel(SomarkNotificationStyles.CHAT)
+
+  private fun styleChannel(id: String): String? {
+    // The old plain "Chat" channel played the phone default sound; remove it for good.
+    runCatching { notificationManager().deleteNotificationChannel(conversationChannelId) }
+    val style = SomarkNotificationStyles.style(context, id) ?: return null
+    return runCatching { SomarkNotificationStyles.ensureChannel(context, style) }.getOrNull()
   }
 
   private fun notificationManager(): NotificationManager = context.getSystemService(NotificationManager::class.java)

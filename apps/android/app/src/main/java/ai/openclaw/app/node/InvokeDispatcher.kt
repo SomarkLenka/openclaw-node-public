@@ -48,6 +48,7 @@ class InvokeDispatcher(
   private val voiceWakeAvailable: () -> Boolean,
   somarkConnectionJournal: ai.openclaw.app.somark.SomarkConnectionJournal? = null,
   somarkCapabilities: ((advertisedCommands: List<String>) -> GatewaySession.InvokeResult)? = null,
+  somarkCommands: Map<String, suspend (String?) -> GatewaySession.InvokeResult> = emptyMap(),
 ) {
   private class CommandGate(
     val isAvailable: () -> Boolean,
@@ -131,6 +132,7 @@ class InvokeDispatcher(
           Command(ai.openclaw.app.somark.SomarkCapabilityRegistry.COMMAND, { describe(buildInvokeCommands()) })
         },
       ).toTypedArray(),
+      *somarkCommands.map { (name, invoke) -> Command(name, invoke) }.toTypedArray(),
       Command("debug.ed25519", { debugHandler.handleEd25519() }, debugGate),
     )
   private val commandsByName = commands.associateBy(Command::name)

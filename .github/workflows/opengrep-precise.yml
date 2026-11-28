@@ -10,6 +10,9 @@ name: OpenGrep — PR Diff
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    # Somark fork: skip pull requests into somark/* branches; main still runs it.
+    branches-ignore:
+      - "somark/**"
     paths:
       - ".github/actions/ensure-base-commit/**"
       - ".github/workflows/opengrep-precise.yml"

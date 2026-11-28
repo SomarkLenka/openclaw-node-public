@@ -97,6 +97,7 @@ import ai.openclaw.app.node.resolveGatewayAccentArgb
 import ai.openclaw.app.node.resolveGatewayThemeFamily
 import ai.openclaw.app.node.resolveGatewayThemeMode
 import ai.openclaw.app.node.resolveProfileAccentArgb
+import ai.openclaw.app.somark.somarkAgentIdFromSessionKey
 import ai.openclaw.app.systemagent.SystemAgentChatController
 import ai.openclaw.app.systemagent.SystemAgentGatewayAccess
 import ai.openclaw.app.voice.AndroidOnDeviceVoiceWakeRecognizer
@@ -184,6 +185,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
+private const val SOMARK_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000L
 private const val LEGACY_METADATA_REFRESH_INTERVAL_MS = 30_000L
 private const val MAX_PENDING_NOTIFICATION_EVENTS = 128
 private const val NODE_APPROVAL_COMMAND_FRESH_MS = 30_000L
@@ -971,6 +973,12 @@ class NodeRuntime internal constructor(
   private val externalAudioCaptureActive = MutableStateFlow(false)
   private val _voiceCaptureMode = MutableStateFlow(VoiceCaptureMode.Off)
   val voiceCaptureMode: StateFlow<VoiceCaptureMode> = _voiceCaptureMode.asStateFlow()
+
+  private val pendingTalkSessionKey = java.util.concurrent.atomic.AtomicReference<String?>(null)
+  private val _talkAgentId = MutableStateFlow<String?>(null)
+
+  /** Somark: the agent the current Talk call is with, for the call notification. */
+  val talkAgentId: StateFlow<String?> = _talkAgentId.asStateFlow()
   private val _activeAudioInputDevicePreference = MutableStateFlow<String?>(null)
   val activeAudioInputDevicePreference: StateFlow<String?> = _activeAudioInputDevicePreference.asStateFlow()
 
@@ -1093,6 +1101,57 @@ class NodeRuntime internal constructor(
             ),
         )
       },
+      somarkCommands =
+        mapOf(
+          ai.openclaw.app.somark.SomarkTriageRulesStore.SET_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkTriageRulesStore.handleSet(appContext, params)
+          },
+          ai.openclaw.app.somark.SomarkTriageRulesStore.GET_COMMAND to { _ ->
+            ai.openclaw.app.somark.SomarkTriageRulesStore.handleGet(appContext)
+          },
+          ai.openclaw.app.somark.SomarkNotificationGate.SET_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkNotificationGate.handleSet(appContext, params)
+          },
+          ai.openclaw.app.somark.SomarkNotificationGate.GET_COMMAND to { _ ->
+            ai.openclaw.app.somark.SomarkNotificationGate.handleGet(appContext)
+          },
+          ai.openclaw.app.somark.SomarkNotificationGate.RELEASE_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkNotificationGate.handleRelease(appContext, params)
+          },
+          ai.openclaw.app.somark.SomarkNotificationStyles.GET_COMMAND to { _ ->
+            ai.openclaw.app.somark.SomarkNotificationStyles.handleGet(appContext)
+          },
+          ai.openclaw.app.somark.SomarkNotificationStyles.SET_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkNotificationStyles.handleSet(appContext, params)
+          },
+          ai.openclaw.app.somark.SomarkIcons.GET_COMMAND to { _ ->
+            ai.openclaw.app.somark.SomarkIcons.handleGet(appContext)
+          },
+          ai.openclaw.app.somark.SomarkIcons.RULES_SET_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkIcons.handleRulesSet(appContext, params)
+          },
+          ai.openclaw.app.somark.SomarkIcons.EVENT_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkIcons.handleEvent(appContext, params)
+          },
+          ai.openclaw.app.somark.SomarkCalls.RING_COMMAND to { params ->
+            withContext(Dispatchers.Main) { handleSomarkCallRing(params) }
+          },
+          ai.openclaw.app.somark.SomarkCalls.END_COMMAND to { _ ->
+            withContext(Dispatchers.Main) { ai.openclaw.app.somark.SomarkCalls.handleEnd() }
+          },
+          ai.openclaw.app.somark.vault.SomarkVaultCredentials.SET_COMMAND to { params ->
+            ai.openclaw.app.somark.vault.SomarkVaultCredentials.handleSet(appContext, params)
+          },
+          ai.openclaw.app.somark.vault.SomarkVaultCredentials.CLEAR_COMMAND to { _ ->
+            ai.openclaw.app.somark.vault.SomarkVaultCredentials.handleClear(appContext)
+          },
+          ai.openclaw.app.somark.vault.SomarkVaultCredentials.STATUS_COMMAND to { _ ->
+            ai.openclaw.app.somark.vault.SomarkVaultCredentials.handleStatus(appContext)
+          },
+          ai.openclaw.app.somark.SomarkUpdater.CHECK_COMMAND to { params ->
+            ai.openclaw.app.somark.SomarkUpdater.handleCheck(appContext, params, somarkUpdateAuth(), ::somarkUpdateBusy)
+          },
+        ),
     )
 
   private val connectionManager: ConnectionManager =
@@ -1990,6 +2049,7 @@ class NodeRuntime internal constructor(
   init {
     if (mode == NodeRuntimeMode.Live) {
       scope.launch { notificationOutbox.deliver() }
+      ai.openclaw.app.somark.SomarkNotificationGate.gatewayConnected = { gatewayConnectionDisplay.value.isConnected }
       DeviceNotificationListenerService.setNodeEventSink { event, payloadJson ->
         notificationOutbox.enqueue(
           PendingNotificationNodeEvent(
@@ -2037,6 +2097,18 @@ class NodeRuntime internal constructor(
           onSessionDeleted = ::publishChatSessionDeletion,
           onOfflineDefaultAgentRestored = { prepareMainSessionKey(it, MainSessionUpdate.Sync) },
           onAssistantReplyFinalized = { owner, runId, text ->
+            // Somark home-screen widget: every finalized reply, foreground or not.
+            scope.launch {
+              runCatching {
+                ai.openclaw.app.somark.SomarkAgentFeed.record(
+                  appContext,
+                  owner.gatewayStableId,
+                  owner.agentId,
+                  owner.sessionKey,
+                  text,
+                )
+              }
+            }
             if (!_isForeground.value) {
               ConversationReplyNotifier(appContext).show(owner, runId, text)
             }
@@ -3626,7 +3698,134 @@ class NodeRuntime internal constructor(
 
   fun setTalkModeEnabled(value: Boolean): Unit = setVoiceCaptureMode(if (value) VoiceCaptureMode.TalkMode else VoiceCaptureMode.Off)
 
+  /**
+   * Somark: starts a Talk call with [agentId] from the notification shade, in that agent's chat for
+   * this phone, without opening the app. A call already running with someone else is ended first.
+   */
+  fun startTalkWithAgent(agentId: String) {
+    val id = agentId.trim().takeIf { it.isNotEmpty() } ?: return
+    val sessionKey = resolveNodeMainSessionKey(id)
+    if (voiceCaptureMode.value == VoiceCaptureMode.TalkMode) {
+      if (_talkAgentId.value == id) return
+      setTalkModeEnabled(false)
+    }
+    pendingTalkSessionKey.set(sessionKey)
+    switchChatSession(sessionKey, id)
+    setTalkModeEnabled(true)
+  }
+
   fun setTalkMicrophoneMuted(value: Boolean): Unit = talkMode.setMicrophoneMuted(value)
+
+  /** Somark: what a Telecom call does to Talk. Ending the call ends Talk with that agent. */
+  private val somarkCallHooks =
+    object : ai.openclaw.app.somark.SomarkCalls.Hooks {
+      override fun onConnected(agentId: String) = startTalkWithAgent(agentId)
+
+      override fun onEnded(agentId: String) {
+        if (voiceCaptureMode.value == VoiceCaptureMode.TalkMode && (_talkAgentId.value ?: agentId) == agentId) {
+          setTalkModeEnabled(false)
+        }
+      }
+
+      override fun onSystemMuteChanged(muted: Boolean) = setTalkMicrophoneMuted(muted)
+    }
+
+  /** Talk that was started in the app joins Telecom as a call too, without touching Talk itself. */
+  private val somarkPassiveCallHooks =
+    object : ai.openclaw.app.somark.SomarkCalls.Hooks {
+      override fun onConnected(agentId: String) = Unit
+
+      override fun onEnded(agentId: String) = somarkCallHooks.onEnded(agentId)
+
+      override fun onSystemMuteChanged(muted: Boolean) = setTalkMicrophoneMuted(muted)
+    }
+
+  private fun somarkCallLabel(agentId: String): String =
+    ai.openclaw.app.somark.somarkAgentLabel(agentId, gatewayAgents.value) ?: agentId
+
+  /**
+   * Somark: calls [agentId] as a real phone call (lock screen, Bluetooth, status bar). Talk starts
+   * once Android gives us the line; if Android refuses the call, Talk starts anyway.
+   */
+  fun callAgent(agentId: String) {
+    val id = agentId.trim().takeIf { it.isNotEmpty() } ?: return
+    val placed = ai.openclaw.app.somark.SomarkCalls.placeOutgoing(appContext, id, somarkCallLabel(id), somarkCallHooks)
+    if (!placed) startTalkWithAgent(id)
+  }
+
+  /** The phone's somark.org credential (pushed by the gateway), as the updater's request auth. */
+  private fun somarkUpdateAuth(): ai.openclaw.app.somark.SomarkUpdater.Auth? =
+    ai.openclaw.app.somark.vault.SomarkVaultCredentials.credential(appContext)?.let { credential ->
+      ai.openclaw.app.somark.SomarkUpdater.Auth { builder -> builder.also(credential::apply) }
+    }
+
+  /** Installing restarts the app, so it waits while a call or Talk is running. */
+  private fun somarkUpdateBusy(): Boolean =
+    ai.openclaw.app.somark.SomarkCalls.line.value != null || voiceCaptureMode.value == VoiceCaptureMode.TalkMode
+
+  /** Installs the newest build now (from the update notification), unless a call is running. */
+  fun installSomarkUpdate() {
+    scope.launch {
+      val auth = somarkUpdateAuth() ?: return@launch
+      when (val result = ai.openclaw.app.somark.SomarkUpdater.checkForUpdate(auth)) {
+        is ai.openclaw.app.somark.SomarkUpdater.Check.Available ->
+          if (somarkUpdateBusy()) {
+            ai.openclaw.app.somark.SomarkUpdater.notifyAvailable(appContext, result.build)
+          } else {
+            runCatching { ai.openclaw.app.somark.SomarkUpdater.install(appContext, auth, result.build) }
+              .onFailure { ai.openclaw.app.somark.SomarkUpdater.notifyFailed(appContext, it.message ?: "download failed") }
+          }
+        else -> Unit
+      }
+    }
+  }
+
+  init {
+    // Somark keeps itself current: check somark.org every few hours while the node runs and
+    // install a newer build straight away, or announce it if a call is in progress.
+    scope.launch {
+      delay(60_000)
+      while (true) {
+        val auth = somarkUpdateAuth()
+        if (auth != null) {
+          val result = ai.openclaw.app.somark.SomarkUpdater.checkForUpdate(auth)
+          if (result is ai.openclaw.app.somark.SomarkUpdater.Check.Available) {
+            if (somarkUpdateBusy()) {
+              ai.openclaw.app.somark.SomarkUpdater.notifyAvailable(appContext, result.build)
+            } else {
+              runCatching { ai.openclaw.app.somark.SomarkUpdater.install(appContext, auth, result.build) }
+                .onFailure { ai.openclaw.app.somark.SomarkUpdater.notifyFailed(appContext, it.message ?: "download failed") }
+            }
+          }
+        }
+        delay(SOMARK_UPDATE_INTERVAL_MS)
+      }
+    }
+  }
+
+  internal fun handleSomarkCallRing(paramsJson: String?): GatewaySession.InvokeResult =
+    ai.openclaw.app.somark.SomarkCalls.handleRing(appContext, paramsJson, ::somarkCallLabel, somarkCallHooks)
+
+  init {
+    // Keep Telecom's line in step with Talk: a call opens when Talk starts in the app and closes
+    // when Talk stops. The grace period lets a switch between agents pass without hanging up.
+    scope.launch(Dispatchers.Main) {
+      voiceCaptureMode.collectLatest { mode ->
+        val line = ai.openclaw.app.somark.SomarkCalls.line.value
+        if (mode == VoiceCaptureMode.TalkMode) {
+          if (line == null) {
+            delay(300) // the agent for this Talk is set alongside the mode
+            if (ai.openclaw.app.somark.SomarkCalls.line.value != null) return@collectLatest
+            val id = _talkAgentId.value ?: return@collectLatest
+            ai.openclaw.app.somark.SomarkCalls.placeOutgoing(appContext, id, somarkCallLabel(id), somarkPassiveCallHooks)
+          }
+        } else if (line?.connected == true) {
+          delay(1_500)
+          if (voiceCaptureMode.value != VoiceCaptureMode.TalkMode) ai.openclaw.app.somark.SomarkCalls.hangUp()
+        }
+      }
+    }
+  }
 
   private suspend fun handleTalkPttStart(): GatewaySession.InvokeResult =
     runTalkPttCommand {
@@ -4167,7 +4366,13 @@ class NodeRuntime internal constructor(
         if (voiceCaptureOwnershipEpoch.get() != ownershipEpoch || _voiceCaptureMode.value != startAfterSuppression) return@launch
         when (startAfterSuppression) {
           VoiceCaptureMode.ManualMic -> micCapture.setMicEnabled(true)
-          VoiceCaptureMode.TalkMode -> talkMode.setEnabled(true)
+          VoiceCaptureMode.TalkMode -> {
+            // Somark: talk in the conversation on screen (or the one the notification picked), with its agent.
+            val talkKey = pendingTalkSessionKey.getAndSet(null) ?: chat.sessionKey.value.takeUnless { it.trim() == "main" }
+            talkMode.setOpenChatSessionKey(talkKey)
+            _talkAgentId.value = somarkAgentIdFromSessionKey(talkKey)
+            talkMode.setEnabled(true)
+          }
           else -> Unit
         }
       }
@@ -6642,6 +6847,51 @@ class NodeRuntime internal constructor(
 
   private fun workspaceAgentId(): String = resolveActiveAgentId().ifEmpty { "main" }
 
+  /**
+   * Somark (Jagan, Nov 28): keeps the home-screen agents widget and the chat-notification avatars
+   * current: records the roster, caches each agent's avatar, then seeds each agent's recent
+   * updates from sessions.list. Best effort; live replies keep the feed current afterwards.
+   */
+  private suspend fun refreshSomarkAgentWidget(
+    gatewayScope: GatewayDataScope,
+    agents: List<GatewayAgentSummary>,
+    defaultAgentId: String,
+  ) {
+    try {
+      val feedAgents =
+        ai.openclaw.app.somark.SomarkAgentFeed.orderAgents(agents, defaultAgentId.ifEmpty { null }) { agentId ->
+          resolveNodeMainSessionKey(agentId)
+        }
+      val rosterChanged = ai.openclaw.app.somark.SomarkAgentFeed.updateAgents(appContext, gatewayScope.stableId, feedAgents)
+      val avatarsChanged =
+        ai.openclaw.app.somark.SomarkAgentAvatars.refresh(
+          appContext,
+          agents.filter { agent -> feedAgents.any { it.id == agent.id } },
+        )
+      if (rosterChanged || avatarsChanged) ai.openclaw.app.somark.SomarkAgentWidget.refresh(appContext)
+      for (agent in feedAgents) {
+        val params =
+          buildJsonObject {
+            put("agentId", JsonPrimitive(agent.id))
+            put("limit", JsonPrimitive(ai.openclaw.app.somark.SomarkAgentFeed.MAX_PER_AGENT + 2))
+            put("includeLastMessage", JsonPrimitive(true))
+            put("includeGlobal", JsonPrimitive(false))
+            put("includeUnknown", JsonPrimitive(false))
+            put("excludeSubagents", JsonPrimitive(true))
+          }
+        val root = requestGatewayObject(gatewayScope, "sessions.list", params.toString()) ?: continue
+        ai.openclaw.app.somark.SomarkAgentFeed.seed(
+          appContext,
+          ai.openclaw.app.somark.SomarkAgentFeed.entriesFromSessionsList(root, gatewayScope.stableId, agent.id),
+        )
+      }
+    } catch (err: CancellationException) {
+      throw err
+    } catch (err: Throwable) {
+      Log.w("SomarkWidget", "agents widget refresh failed: ${err.message}")
+    }
+  }
+
   private suspend fun refreshAgentsFromGateway(
     gatewayScope: GatewayDataScope,
     methods: GatewayMethodsSnapshot,
@@ -6657,6 +6907,7 @@ class NodeRuntime internal constructor(
         if (operatorConnected && chatSelectionSeq.get() != selectionSequence) return@publishGatewayData
         updateGatewayDefaultAgentId(defaultAgentId)
         _gatewayAgents.value = agents
+        scope.launch { refreshSomarkAgentWidget(gatewayScope, agents, defaultAgentId) }
         val selectable = agents.selectableAgents()
         selectedChatAgentId = selectedChatAgentId?.takeIf { id -> selectable.any { it.id == id } }
         val targetAgentId =

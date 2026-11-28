@@ -2,6 +2,10 @@ package ai.openclaw.app
 
 import ai.openclaw.app.i18n.nativeLocaleChanges
 import ai.openclaw.app.i18n.nativeString
+import ai.openclaw.app.somark.SomarkCalls
+import ai.openclaw.app.somark.SomarkIcons
+import ai.openclaw.app.somark.somarkAgentLabel
+import ai.openclaw.app.somark.somarkTalkShortcutAgents
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -39,7 +43,7 @@ class NodeForegroundService : Service() {
     ensureChannel()
     val initial =
       buildNotification(
-        title = nativeString("OpenClaw Node"),
+        title = nativeString("Somark"),
         text = nativeString("Starting…"),
       )
     startForegroundWithTypes(notification = initial)
@@ -95,19 +99,29 @@ class NodeForegroundService : Service() {
       ) { base, capture ->
         base to capture
       }
+    // Somark: who is on the call and which agents to offer, for the call controls.
+    val callStates = combine(runtime.gatewayAgents, runtime.talkAgentId, runtime.talkMicrophoneMuted, ::SomarkCallState)
     refreshNotificationOnLocaleChanges(
       // Visibility changes retry a microphone grant that Android refused while backgrounded.
-      states = combine(notificationStates, runtime.voiceWakeEnabled, runtime.isForeground) { state, _, _ -> state },
+      // Somark: an icon swap re-posts the notification with the new status-bar icon.
+      states =
+        combine(notificationStates, callStates, runtime.voiceWakeEnabled, runtime.isForeground, SomarkIcons.state(this)) { state, call, _, _, _ ->
+          state to call
+        },
       localeChanges = nativeLocaleChanges,
     ).collect { update ->
       ensureChannelForLocaleRevision(update.localeRevision)
-      val (state, capture) = update.state
+      val (states, call) = update.state
+      val (state, capture) = states
       voiceCaptureMode = state.mode
+      val onCall = state.connection.isConnected && state.mode == VoiceCaptureMode.TalkMode
+      val callee = somarkAgentLabel(call.talkAgentId, call.agents)
       val title =
         when {
-          state.connection.isConnected && state.mode == VoiceCaptureMode.TalkMode -> nativeString("OpenClaw Node · Talk")
-          state.connection.isConnected -> nativeString("OpenClaw Node · Connected")
-          else -> nativeString("OpenClaw Node")
+          onCall && callee != null -> nativeString("On call with \$agent", callee)
+          state.connection.isConnected && state.mode == VoiceCaptureMode.TalkMode -> nativeString("Somark · Talk")
+          state.connection.isConnected -> nativeString("Somark")
+          else -> nativeString("Somark · Offline")
         }
       val displayStatus = gatewayConnectionStatusForDisplay(state.connection.statusText)
       val text =
@@ -121,8 +135,68 @@ class NodeForegroundService : Service() {
           )
 
       startForegroundWithTypes(
-        notification = buildNotification(title = title, text = text),
+        notification =
+          buildNotification(
+            title = title,
+            text = text,
+            actions = callActions(state, call),
+            onCall = state.connection.isConnected && state.mode == VoiceCaptureMode.TalkMode,
+          ),
       )
+    }
+  }
+
+  /**
+   * Somark: the connection notification doubles as a phone line. Expanded, it offers a call to each
+   * agent; during a call it offers mute and hang up.
+   */
+  private fun callActions(
+    state: VoiceNotificationBase,
+    call: SomarkCallState,
+  ): List<NotificationCompat.Action> {
+    if (!state.connection.isConnected) return emptyList()
+    if (state.mode == VoiceCaptureMode.TalkMode) {
+      return listOf(
+        serviceAction(
+          if (call.muted) nativeString("Unmute") else nativeString("Mute"),
+          Intent(this, NodeForegroundService::class.java).setAction(ACTION_TALK_MUTE),
+          requestCode = 10,
+        ),
+        serviceAction(nativeString("Hang up"), Intent(this, NodeForegroundService::class.java).setAction(ACTION_TALK_END), requestCode = 11),
+      )
+    }
+    return somarkTalkShortcutAgents(call.agents).mapIndexed { index, agent ->
+      serviceAction(
+        nativeString("Call \$agent", somarkAgentLabel(agent.id, call.agents) ?: agent.id),
+        Intent(this, NodeForegroundService::class.java).setAction(ACTION_TALK_START).putExtra(EXTRA_AGENT_ID, agent.id),
+        requestCode = 20 + index,
+      )
+    }
+  }
+
+  private fun serviceAction(
+    label: String,
+    intent: Intent,
+    requestCode: Int,
+  ): NotificationCompat.Action {
+    val pending =
+      PendingIntent.getService(this, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    return NotificationCompat.Action.Builder(0, label, pending).build()
+  }
+
+  private fun withRuntime(block: (NodeRuntime) -> Unit) {
+    val app = application as NodeApp
+    scope.launch {
+      val runtime =
+        observedRuntime ?: try {
+          withContext(Dispatchers.Default) { if (app.nodeServiceStartAllowed) app.ensureBackgroundRuntime() else null }
+        } catch (err: CancellationException) {
+          throw err
+        } catch (err: Throwable) {
+          Log.e("OpenClawNodeService", "Call action could not reach the node runtime", err)
+          null
+        }
+      runtime?.let(block)
     }
   }
 
@@ -147,18 +221,34 @@ class NodeForegroundService : Service() {
         return START_NOT_STICKY
       }
 
+      ACTION_TALK_START -> {
+        val agentId = intent.getStringExtra(EXTRA_AGENT_ID)
+        if (agentId != null) withRuntime { it.callAgent(agentId) }
+      }
+
+      ACTION_TALK_END -> withRuntime { it.setTalkModeEnabled(false) }
+
+      ACTION_TALK_MUTE -> withRuntime { it.setTalkMicrophoneMuted(!it.talkMicrophoneMuted.value) }
+
+      SomarkCalls.ACTION_ANSWER -> withRuntime { SomarkCalls.answer(this) }
+
+      SomarkCalls.ACTION_DECLINE -> SomarkCalls.hangUp()
+
+      ai.openclaw.app.somark.SomarkUpdater.ACTION_INSTALL -> withRuntime { it.installSomarkUpdate() }
+
       ACTION_SET_VOICE_CAPTURE_MODE -> {
         voiceCaptureMode = intent.getStringExtra(EXTRA_VOICE_CAPTURE_MODE).toVoiceCaptureMode()
         startForegroundWithTypes(
           notification =
             buildNotification(
-              title = nativeString("OpenClaw Node"),
+              title = nativeString("Somark"),
               text =
                 if (voiceCaptureMode == VoiceCaptureMode.TalkMode) {
                   nativeString("Talk mode active")
                 } else {
                   nativeString("Connected")
                 },
+              onCall = voiceCaptureMode == VoiceCaptureMode.TalkMode,
             ),
         )
       }
@@ -186,21 +276,43 @@ class NodeForegroundService : Service() {
 
   private fun ensureChannel() {
     val mgr = getSystemService(NotificationManager::class.java)
+    // Somark (Jagan, Nov 27): Android needs this notification while the node runs, so it sits on a
+    // minimum-importance channel: silent, collapsed in the shade, no status-bar icon. It replaces
+    // the old low-importance "connection" channel, which Android would not let us quiet in place.
+    mgr.deleteNotificationChannel(LEGACY_CHANNEL_ID)
     val channel =
       NotificationChannel(
         CHANNEL_ID,
-        nativeString("Connection"),
-        NotificationManager.IMPORTANCE_LOW,
+        nativeString("Somark running"),
+        NotificationManager.IMPORTANCE_MIN,
       ).apply {
-        description = nativeString("OpenClaw node connection status")
+        description = nativeString("Keeps Somark connected. Silent; expand it for call buttons.")
         setShowBadge(false)
+        setSound(null, null)
+        enableVibration(false)
       }
     mgr.createNotificationChannel(channel)
+    // Somark (Jagan, Nov 28): calls get their own channel, so turning off "Somark running" hides the
+    // always-on notice without losing the mute and hang-up buttons during a call.
+    mgr.createNotificationChannel(
+      NotificationChannel(
+        CALL_CHANNEL_ID,
+        nativeString("Somark calls"),
+        NotificationManager.IMPORTANCE_LOW,
+      ).apply {
+        description = nativeString("Shown only during a Talk call, with mute and hang up.")
+        setShowBadge(false)
+        setSound(null, null)
+        enableVibration(false)
+      },
+    )
   }
 
   private fun buildNotification(
     title: String,
     text: String,
+    actions: List<NotificationCompat.Action> = emptyList(),
+    onCall: Boolean = false,
   ): Notification {
     val launchPending = mainActivityPendingIntent(this, requestCode = 1)
     val visibleText = text + backgroundLocationNotificationSuffix(isBackgroundLocationActive())
@@ -215,14 +327,18 @@ class NodeForegroundService : Service() {
       )
 
     return NotificationCompat
-      .Builder(this, CHANNEL_ID)
-      .setSmallIcon(R.mipmap.ic_launcher)
+      .Builder(this, if (onCall) CALL_CHANNEL_ID else CHANNEL_ID)
+      .setSmallIcon(SomarkIcons.smallIcon(this))
       .setContentTitle(title)
       .setContentText(visibleText)
       .setContentIntent(launchPending)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
+      .setSilent(true)
+      .setShowWhen(false)
+      .setPriority(NotificationCompat.PRIORITY_MIN)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+      .apply { actions.forEach(::addAction) }
       .addAction(0, nativeString("Disconnect"), stopPending)
       .build()
   }
@@ -239,8 +355,11 @@ class NodeForegroundService : Service() {
         voiceMode = voiceCaptureMode,
         backgroundLocationActive = isBackgroundLocationActive(),
       )
+    // Somark: a call registered with Telecom keeps the service a phone call, which Android lets
+    // run the microphone from the lock screen.
+    val callTypes = if (SomarkCalls.line.value != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL else 0
     val serviceTypes =
-      if (wakeRequested) baseTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else baseTypes
+      (if (wakeRequested) baseTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else baseTypes) or callTypes
     var wakeGranted = wakeRequested
     try {
       // Refresh while-in-use eligibility even if a sticky service was created in the background.
@@ -267,13 +386,19 @@ class NodeForegroundService : Service() {
   }
 
   companion object {
-    private const val CHANNEL_ID = "connection"
+    private const val CHANNEL_ID = "somark.running"
+    private const val CALL_CHANNEL_ID = "somark.call"
+    private const val LEGACY_CHANNEL_ID = "connection"
     private const val NOTIFICATION_ID = 1
 
     private const val ACTION_STOP = "ai.openclaw.app.action.STOP"
     private const val ACTION_RESUME = "ai.openclaw.app.action.RESUME"
     private const val ACTION_SET_VOICE_CAPTURE_MODE = "ai.openclaw.app.action.SET_VOICE_CAPTURE_MODE"
     private const val EXTRA_VOICE_CAPTURE_MODE = "ai.openclaw.app.extra.VOICE_CAPTURE_MODE"
+    private const val ACTION_TALK_START = "org.somark.app.action.TALK_START"
+    private const val ACTION_TALK_END = "org.somark.app.action.TALK_END"
+    private const val ACTION_TALK_MUTE = "org.somark.app.action.TALK_MUTE"
+    private const val EXTRA_AGENT_ID = "org.somark.app.extra.AGENT_ID"
 
     fun start(context: Context) {
       if (!(context.applicationContext as NodeApp).nodeServiceStartAllowed) return
@@ -370,6 +495,12 @@ private data class VoiceNotificationBase(
   val connection: GatewayConnectionDisplay,
   val server: String?,
   val mode: VoiceCaptureMode,
+)
+
+private data class SomarkCallState(
+  val agents: List<GatewayAgentSummary>,
+  val talkAgentId: String?,
+  val muted: Boolean,
 )
 
 private data class VoiceNotificationCapture(

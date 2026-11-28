@@ -3,6 +3,10 @@ package ai.openclaw.app.node
 import ai.openclaw.app.gateway.GatewaySession
 import ai.openclaw.app.i18n.nativeString
 import ai.openclaw.app.mainActivityPendingIntent
+import ai.openclaw.app.somark.SomarkAlertLevel
+import ai.openclaw.app.somark.SomarkNotificationStyle
+import ai.openclaw.app.somark.SomarkNotificationStyles
+import ai.openclaw.app.somark.SomarkSolenCleanup
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -22,6 +26,8 @@ internal data class SystemNotifyRequest(
   val body: String,
   val sound: String?,
   val priority: String?,
+  // Somark: a notification style id (important, digest, delivery, update, or a custom one).
+  val style: String? = null,
 )
 
 /** Notification posting seam used by production Android and unit tests. */
@@ -44,8 +50,20 @@ private class AndroidSystemNotificationPoster(
     if (!NotificationManagerCompat.from(appContext).areNotificationsEnabled()) {
       throw SecurityException("notifications disabled")
     }
-    val channelId = ensureChannel(request.priority)
-    val notification = buildSystemNotification(appContext, channelId, request)
+    // Somark: every push goes through a Somark style, so its sound is one Jagan tuned. A push
+    // without a style takes the one its priority maps to instead of Android's default sound.
+    val named = SomarkNotificationStyles.style(appContext, request.style)
+    val style = named ?: SomarkNotificationStyles.style(appContext, somarkStyleForPriority(request.priority))
+    val notification =
+      when {
+        style == null -> buildSystemNotification(appContext, ensureChannel(request.priority), request)
+        !SomarkNotificationStyles.canPost(appContext, style) -> throw SecurityException("notification channel disabled")
+        named != null -> buildStyledSystemNotification(appContext, style, request)
+        // Unstyled: OpenClaw's own layout, on the sound and alert level of the mapped style.
+        else -> buildSystemNotification(appContext, SomarkNotificationStyles.ensureChannel(appContext, style), request)
+      }
+    // Somark: a new Solen push clears the older ones it supersedes (Important stays).
+    SomarkSolenCleanup.beforePost(appContext, style?.id)
     NotificationManagerCompat.from(appContext).notify((System.currentTimeMillis() and 0x7FFFFFFF).toInt(), notification)
   }
 
@@ -85,6 +103,14 @@ private class AndroidSystemNotificationPoster(
   }
 }
 
+/** The Somark style for a push that names only an OpenClaw priority. */
+internal fun somarkStyleForPriority(priority: String?): String =
+  when (priority.orEmpty().trim().lowercase()) {
+    "timesensitive" -> SomarkNotificationStyles.IMPORTANT
+    "passive" -> SomarkNotificationStyles.APPROVED
+    else -> SomarkNotificationStyles.UPDATE
+  }
+
 private fun isSilentSound(sound: String?): Boolean {
   val normalized = sound?.trim()?.lowercase() ?: return false
   return normalized in setOf("none", "silent", "off", "false", "0")
@@ -97,7 +123,7 @@ internal fun buildSystemNotification(
 ): Notification =
   NotificationCompat
     .Builder(appContext, channelId)
-    .setSmallIcon(android.R.drawable.ic_dialog_info)
+    .setSmallIcon(ai.openclaw.app.somark.SomarkIcons.smallIcon(appContext))
     .setContentTitle(request.title)
     .setContentText(request.body)
     .setStyle(NotificationCompat.BigTextStyle().bigText(request.body))
@@ -106,6 +132,27 @@ internal fun buildSystemNotification(
     .setOnlyAlertOnce(true)
     .setSilent(isSilentSound(request.sound))
     .build()
+
+/** Somark: posts in a user-tuned style. Sound, vibration and alert level come from the style's channel. */
+internal fun buildStyledSystemNotification(
+  appContext: Context,
+  style: SomarkNotificationStyle,
+  request: SystemNotifyRequest,
+): Notification {
+  val builder =
+    NotificationCompat
+      .Builder(appContext, SomarkNotificationStyles.ensureChannel(appContext, style))
+      .setSmallIcon(ai.openclaw.app.somark.SomarkIcons.smallIcon(appContext))
+      .setContentTitle(request.title)
+      .setContentText(request.body.lineSequence().firstOrNull { it.isNotBlank() } ?: request.body)
+      .setContentIntent(mainActivityPendingIntent(appContext, NOTIFICATION_CONTENT_REQUEST_CODE))
+      .setAutoCancel(true)
+      .setOnlyAlertOnce(true)
+      .setSilent(isSilentSound(request.sound))
+  SomarkNotificationStyles.applyLayout(builder, style, request.body)
+  if (style.alert == SomarkAlertLevel.Urgent) builder.setPriority(NotificationCompat.PRIORITY_HIGH)
+  return builder.build()
+}
 
 class SystemHandler internal constructor(
   private val poster: SystemNotificationPoster,
@@ -141,6 +188,7 @@ class SystemHandler internal constructor(
       body = parseJsonString(params, "body")?.trim() ?: return null,
       sound = parseJsonString(params, "sound")?.trim()?.ifEmpty { null },
       priority = parseJsonString(params, "priority")?.trim()?.ifEmpty { null },
+      style = parseJsonString(params, "style")?.trim()?.ifEmpty { null },
     )
   }
 }

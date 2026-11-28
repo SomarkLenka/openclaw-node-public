@@ -75,6 +75,16 @@ class SystemHandlerTest {
     assertEquals(1, poster.posts)
   }
 
+  // Somark: pushes without a style ride the Somark style their priority maps to, so their sound is
+  // one the person tuned rather than Android's default.
+  private fun styleChannel(
+    context: Context,
+    styleId: String,
+  ): String =
+    ai.openclaw.app.somark.SomarkNotificationStyles.channelId(
+      ai.openclaw.app.somark.SomarkNotificationStyles.style(context, styleId)!!,
+    )
+
   @Test
   fun handleSystemNotify_rejectsBlockedSelectedChannels() {
     val context: Application = RuntimeEnvironment.getApplication()
@@ -83,9 +93,9 @@ class SystemHandlerTest {
     val handler = SystemHandler(context)
     assertTrue(manager.areNotificationsEnabled())
 
-    val priorities = listOf(null to "active", "active" to "active", "passive" to "passive", "timeSensitive" to "timesensitive")
-    for ((priority, suffix) in priorities) {
-      val channelId = "openclaw.system.notify.$suffix"
+    val priorities = listOf(null to "update", "active" to "update", "passive" to "approved", "timeSensitive" to "important")
+    for ((priority, styleId) in priorities) {
+      val channelId = styleChannel(context, styleId)
       manager.createNotificationChannel(NotificationChannel(channelId, "Blocked", NotificationManager.IMPORTANCE_NONE))
       val priorityField = priority?.let { ",\"priority\":\"$it\"" }.orEmpty()
 
@@ -103,16 +113,17 @@ class SystemHandlerTest {
     Shadows.shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
     val manager = context.getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(
-      NotificationChannel("openclaw.system.notify.active", "Blocked", NotificationManager.IMPORTANCE_NONE),
+      NotificationChannel(styleChannel(context, "update"), "Blocked", NotificationManager.IMPORTANCE_NONE),
     )
     val handler = SystemHandler(context)
 
     val result = handler.handleSystemNotify("""{"title":"OpenClaw","body":"allowed","priority":"passive"}""")
 
     assertTrue(result.ok)
-    assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel("openclaw.system.notify.passive").importance)
+    val passive = styleChannel(context, "approved")
+    assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(passive).importance)
     val notification = manager.activeNotifications.single().notification
-    assertEquals("openclaw.system.notify.passive", notification.channelId)
+    assertEquals(passive, notification.channelId)
     assertEquals("allowed", notification.extras.getCharSequence("android.text"))
   }
 
@@ -124,15 +135,16 @@ class SystemHandlerTest {
     val manager = context.getSystemService(NotificationManager::class.java)
     val handler = SystemHandler(context)
 
-    for ((priority, importance) in listOf(
-      "active" to NotificationManager.IMPORTANCE_DEFAULT,
-      "passive" to NotificationManager.IMPORTANCE_LOW,
-      "timeSensitive" to NotificationManager.IMPORTANCE_HIGH,
+    for ((priority, expected) in listOf(
+      "active" to ("update" to NotificationManager.IMPORTANCE_DEFAULT),
+      "passive" to ("approved" to NotificationManager.IMPORTANCE_LOW),
+      "timeSensitive" to ("important" to NotificationManager.IMPORTANCE_HIGH),
     )) {
+      val (styleId, importance) = expected
       val result = handler.handleSystemNotify("""{"title":"OpenClaw","body":"done","priority":"$priority"}""")
 
       assertTrue(result.ok)
-      val channelId = "openclaw.system.notify.${priority.lowercase()}"
+      val channelId = styleChannel(context, styleId)
       assertEquals(importance, manager.getNotificationChannel(channelId).importance)
       assertTrue(manager.activeNotifications.any { it.notification.channelId == channelId })
     }

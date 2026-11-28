@@ -397,7 +397,7 @@ android {
     }
     create("thirdParty") {
       dimension = "store"
-      manifestPlaceholders["nodeForegroundServiceType"] = "connectedDevice|microphone|location"
+      manifestPlaceholders["nodeForegroundServiceType"] = "connectedDevice|microphone|location|phoneCall"
     }
   }
 
@@ -557,6 +557,7 @@ dependencies {
   implementation(libs.play.services.wearable)
 
   implementation(libs.androidx.core.ktx)
+  implementation(libs.androidx.core.telecom)
   // AppCompat owns per-app locale persistence and Activity recreation on API 31-32.
   implementation(libs.androidx.appcompat)
   implementation(libs.androidx.lifecycle.runtime.ktx)
