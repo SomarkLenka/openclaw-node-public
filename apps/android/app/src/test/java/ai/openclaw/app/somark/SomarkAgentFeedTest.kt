@@ -55,25 +55,79 @@ class SomarkAgentFeedTest {
     assertEquals(1, entries.count { it.agentId == "main" })
   }
 
+  private val agents = listOf(SomarkFeedAgent("solen", "Solen", null, null), SomarkFeedAgent("main", "Eramus", null, null))
+
   @Test
-  fun `pages are all agents together, then one per agent, newest first`() {
+  fun `sections are one per agent, newest first, without the brief or other gateways`() {
     val state =
       SomarkFeedState(
         gatewayId = "gw",
-        agents = listOf(SomarkFeedAgent("solen", "Solen", null, null), SomarkFeedAgent("main", "Eramus", null, null)),
+        agents = agents,
         entries =
           listOf(
             entry("solen", "agent:solen:a", 10),
             entry("main", "agent:main:b", 30),
             entry("solen", "agent:solen:c", 20),
+            entry("solen", "agent:solen:widget-summary", 50),
             entry("solen", "agent:solen:d", 40).copy(gatewayId = "other-gateway"),
           ),
       )
-    val pages = SomarkAgentFeed.pages(state)
-    assertEquals(listOf(null, "solen", "main"), pages.map { it.agentId })
-    assertEquals(listOf(30L, 20L, 10L), pages[0].entries.map { it.atMs })
-    assertEquals(listOf(20L, 10L), pages[1].entries.map { it.atMs })
-    assertEquals(listOf(30L), pages[2].entries.map { it.atMs })
+    val sections = SomarkAgentFeed.sections(state)
+    assertEquals(listOf("solen", "main"), sections.map { it.agent.id })
+    assertEquals(listOf(20L, 10L), sections[0].entries.map { it.atMs })
+    assertEquals(listOf(30L), sections[1].entries.map { it.atMs })
+  }
+
+  @Test
+  fun `the summary reads Personal and Work lines from the brief`() {
+    val brief =
+      SomarkAgentFeed.cleanSummary(
+        "**Personal:** Zepto arrives in 8 minutes.\nDentist at 6 pm.\nWork: Steelkraft deploy waits for your OK.\nRevidd standup moved",
+      )!!
+    val state =
+      SomarkFeedState(
+        gatewayId = "gw",
+        agents = agents,
+        entries = listOf(entry("solen", "agent:solen:widget-summary", 50, text = brief), entry("main", "agent:main:b", 60)),
+      )
+    val summary = SomarkAgentFeed.summary(state)
+    assertEquals("Zepto arrives in 8 minutes. Dentist at 6 pm.", summary.personal)
+    assertEquals("Steelkraft deploy waits for your OK.", summary.work)
+    assertEquals(50L, summary.atMs)
+    assertEquals(true, summary.fromBrief)
+  }
+
+  @Test
+  fun `without a brief the summary falls back to each agent's latest update`() {
+    val state =
+      SomarkFeedState(
+        gatewayId = "gw",
+        agents = agents,
+        entries = listOf(entry("solen", "agent:solen:a", 10), entry("main", "agent:main:b", 30), entry("main", "agent:main:c", 20)),
+      )
+    val summary = SomarkAgentFeed.summary(state)
+    assertEquals("update 10", summary.personal)
+    assertEquals("update 30", summary.work)
+    assertEquals(30L, summary.atMs)
+    assertEquals(false, summary.fromBrief)
+  }
+
+  @Test
+  fun `the brief never takes an agent's update slot`() {
+    var entries = emptyList<SomarkFeedEntry>()
+    repeat(SomarkAgentFeed.MAX_PER_AGENT) { i -> entries = SomarkAgentFeed.merge(entries, entry("solen", "agent:solen:s$i", i.toLong() + 10)) }
+    entries = SomarkAgentFeed.merge(entries, entry("solen", "agent:solen:widget-summary", 1))
+    assertEquals(SomarkAgentFeed.MAX_PER_AGENT + 1, entries.size)
+  }
+
+  @Test
+  fun `chat routing sends named agents and work to Eramus, the rest to Solen`() {
+    assertEquals("solen" to null, SomarkAgentRouter.route("remind me to call mum", agents)!!.let { it.agent.id to it.matched })
+    assertEquals("main" to "Steelkraft", SomarkAgentRouter.route("is the steelkraft deploy done?", agents)!!.let { it.agent.id to it.matched })
+    assertEquals("main" to "OC Agents", SomarkAgentRouter.route("OC agents status", agents)!!.let { it.agent.id to it.matched })
+    assertEquals("solen" to "Solen", SomarkAgentRouter.route("Solen, what about the Somark bill?", agents)!!.let { it.agent.id to it.matched })
+    assertEquals("solen", SomarkAgentRouter.route("Somark", agents.take(1))!!.agent.id)
+    assertNull(SomarkAgentRouter.route("hi", emptyList()))
   }
 
   @Test

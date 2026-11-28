@@ -40,13 +40,21 @@ internal data class SomarkFeedState(
   val entries: List<SomarkFeedEntry>,
 )
 
-/**
- * One page of the widget: the combined page ([agentId] null) or one agent's page. Pages are the
- * cards of the widget's stack, so they swipe in this order.
- */
-internal data class SomarkFeedPage(
-  val agentId: String?,
+/** One agent's section of the widget: its recent updates, newest first. */
+internal data class SomarkFeedSection(
+  val agent: SomarkFeedAgent,
   val entries: List<SomarkFeedEntry>,
+)
+
+/**
+ * The summary screen. Made from Solen's latest widget brief (a "widget-summary" session), split
+ * into its Personal and Work parts; without a brief, each part is that agent's latest update.
+ */
+internal data class SomarkFeedSummary(
+  val personal: String?,
+  val work: String?,
+  val atMs: Long?,
+  val fromBrief: Boolean,
 )
 
 /**
@@ -55,9 +63,10 @@ internal data class SomarkFeedPage(
  * kept current from every finalized reply), at most [MAX_PER_AGENT] sessions per agent.
  */
 internal object SomarkAgentFeed {
-  const val MAX_PER_AGENT = 6
-  const val ROWS_PER_PAGE = 4
+  const val MAX_PER_AGENT = 10
   private const val MAX_TEXT_CHARS = 280
+  private const val MAX_SUMMARY_CHARS = 700
+  private const val SUMMARY_SESSION_MARK = "widget-summary"
   private const val PREFS = "somark.agent_feed"
   private const val KEY_STATE = "state"
 
@@ -94,6 +103,20 @@ internal object SomarkAgentFeed {
     return if (plain.length <= MAX_TEXT_CHARS) plain else plain.take(MAX_TEXT_CHARS - 1).trimEnd() + "…"
   }
 
+  /** True for the session Solen writes the widget brief into (shown as the summary, never as a row or a chat notification). */
+  fun isSummarySession(sessionKey: String?): Boolean = sessionKey?.contains(SUMMARY_SESSION_MARK) == true
+
+  /** Like [cleanText] but keeps one line per line, for the summary brief. */
+  fun cleanSummary(raw: String?): String? {
+    val lines =
+      raw
+        ?.lines()
+        ?.mapNotNull { line -> cleanText(line) }
+        ?.takeIf { it.isNotEmpty() } ?: return null
+    val joined = lines.joinToString("\n")
+    return if (joined.length <= MAX_SUMMARY_CHARS) joined else joined.take(MAX_SUMMARY_CHARS - 1).trimEnd() + "…"
+  }
+
   /** A readable name for a session key when the gateway gave none: "notification-digest" → "Notification digest". */
   fun titleFromSessionKey(sessionKey: String): String? {
     val parts = sessionKey.split(':')
@@ -120,23 +143,66 @@ internal object SomarkAgentFeed {
   fun trim(entries: List<SomarkFeedEntry>): List<SomarkFeedEntry> =
     entries
       .sortedByDescending { it.atMs }
-      .groupBy { it.agentId }
+      // The summary brief never takes one of an agent's update slots.
+      .groupBy { it.agentId to isSummarySession(it.sessionKey) }
       .values
       .flatMap { it.take(MAX_PER_AGENT) }
       .sortedByDescending { it.atMs }
 
-  /** The widget's pages: everything together, then one page per agent. */
-  fun pages(state: SomarkFeedState): List<SomarkFeedPage> {
-    val shown =
-      state.entries
-        .filter { entry -> state.gatewayId == null || entry.gatewayId == state.gatewayId }
-        .filter { entry -> state.agents.isEmpty() || state.agents.any { it.id == entry.agentId } }
-        .sortedByDescending { it.atMs }
-    val combined = SomarkFeedPage(agentId = null, entries = shown.take(ROWS_PER_PAGE))
-    return listOf(combined) +
-      state.agents.map { agent ->
-        SomarkFeedPage(agentId = agent.id, entries = shown.filter { it.agentId == agent.id }.take(ROWS_PER_PAGE))
+  private fun shownEntries(state: SomarkFeedState): List<SomarkFeedEntry> =
+    state.entries
+      .filter { entry -> state.gatewayId == null || entry.gatewayId == state.gatewayId }
+      .sortedByDescending { it.atMs }
+
+  /** One section per agent, in widget order, without the summary brief. */
+  fun sections(state: SomarkFeedState): List<SomarkFeedSection> {
+    val shown = shownEntries(state).filterNot { isSummarySession(it.sessionKey) }
+    return state.agents.map { agent -> SomarkFeedSection(agent, shown.filter { it.agentId == agent.id }) }
+  }
+
+  /**
+   * The summary screen. Brief lines that start "Personal:" or "Work:" fill those parts (following
+   * unlabelled lines join the part above); a brief without labels fills Personal whole. The first
+   * agent is the personal one (Solen, the default), the second the work one (Eramus).
+   */
+  fun summary(state: SomarkFeedState): SomarkFeedSummary {
+    val brief = shownEntries(state).firstOrNull { isSummarySession(it.sessionKey) }
+    if (brief != null) {
+      val personal = mutableListOf<String>()
+      val work = mutableListOf<String>()
+      var current = personal
+      for (line in brief.text.lines()) {
+        val trimmed = line.trim().removePrefix("• ").trim()
+        val lower = trimmed.lowercase()
+        val labelled =
+          when {
+            lower.startsWith("personal:") -> personal
+            lower.startsWith("work:") -> work
+            else -> null
+          }
+        if (labelled != null) {
+          current = labelled
+          trimmed.substringAfter(':').trim().takeIf(String::isNotEmpty)?.let(current::add)
+        } else if (trimmed.isNotEmpty()) {
+          current.add(trimmed)
+        }
       }
+      return SomarkFeedSummary(
+        personal = personal.joinToString(" ").takeIf(String::isNotEmpty),
+        work = work.joinToString(" ").takeIf(String::isNotEmpty),
+        atMs = brief.atMs,
+        fromBrief = true,
+      )
+    }
+    val sections = sections(state)
+    val personal = sections.getOrNull(0)?.entries?.firstOrNull()
+    val work = sections.getOrNull(1)?.entries?.firstOrNull()
+    return SomarkFeedSummary(
+      personal = personal?.text,
+      work = work?.text,
+      atMs = listOfNotNull(personal?.atMs, work?.atMs).maxOrNull(),
+      fromBrief = false,
+    )
   }
 
   /** Agents in the order the widget shows them: the gateway's default agent first, then roster order. */
@@ -173,7 +239,8 @@ internal object SomarkAgentFeed {
       if (rowAgent != agentId) return@mapNotNull null
       if (row.bool("isBackground") == true && row.bool("isMain") != true) return@mapNotNull null
       val assistant = row["lastAssistantMessage"] as? JsonObject ?: return@mapNotNull null
-      val text = cleanText(assistant.string("text")) ?: return@mapNotNull null
+      val raw = assistant.string("text")
+      val text = (if (isSummarySession(key)) cleanSummary(raw) else cleanText(raw)) ?: return@mapNotNull null
       val atMs = assistant.number("timestamp") ?: row.number("updatedAt") ?: return@mapNotNull null
       SomarkFeedEntry(
         agentId = agentId,
@@ -277,7 +344,7 @@ internal object SomarkAgentFeed {
     atMs: Long = System.currentTimeMillis(),
   ) {
     val gateway = gatewayId?.takeIf(String::isNotBlank) ?: return
-    val clean = cleanText(text) ?: return
+    val clean = (if (isSummarySession(sessionKey)) cleanSummary(text) else cleanText(text)) ?: return
     val entry =
       SomarkFeedEntry(
         agentId = agentId,
