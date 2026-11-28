@@ -129,6 +129,17 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name=".somark.SomarkAgentWidgetProvider"
+            android:exported="false"
+            android:label="@string/somark_agents_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/somark_agent_widget_info" />
+        </receiver>
         <activity
             android:name=".ConversationNotificationLaunchActivity"
             android:excludeFromRecents="true"

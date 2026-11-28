@@ -2,6 +2,8 @@ package ai.openclaw.app
 
 import ai.openclaw.app.chat.ChatComposerOwner
 import ai.openclaw.app.i18n.nativeString
+import ai.openclaw.app.somark.SomarkAgentAvatars
+import ai.openclaw.app.somark.SomarkAgentFeed
 import ai.openclaw.app.somark.SomarkNotificationStyles
 import android.Manifest
 import android.annotation.SuppressLint
@@ -34,6 +36,7 @@ internal const val actionOpenConversationNotification =
   "ai.openclaw.app.action.OPEN_CONVERSATION_NOTIFICATION"
 internal const val actionConsumeConversationNotification =
   "ai.openclaw.app.action.CONSUME_CONVERSATION_NOTIFICATION"
+internal const val actionSomarkOpenApp = "org.somark.app.action.OPEN_APP"
 internal const val actionReplyConversationNotification =
   "ai.openclaw.app.action.REPLY_CONVERSATION_NOTIFICATION"
 
@@ -113,6 +116,19 @@ internal fun conversationNotificationLaunchIntent(
     .setAction(actionOpenConversationNotification)
     .setData(conversationNotificationIntentData(notificationIntentOpenPath, target))
     .putConversationTarget(target)
+
+/**
+ * Somark widget: the per-row fill-in for a conversation, merged into the widget's template
+ * PendingIntent for [ConversationNotificationLaunchActivity] (which holds no action or data).
+ */
+internal fun conversationNotificationFillInIntent(target: ConversationNotificationTarget): Intent =
+  Intent()
+    .setAction(actionOpenConversationNotification)
+    .setData(conversationNotificationIntentData(notificationIntentOpenPath, target))
+    .putConversationTarget(target)
+
+/** Somark widget: a fill-in that opens the app without choosing a conversation. */
+internal fun somarkOpenAppFillInIntent(): Intent = Intent().setAction(actionSomarkOpenApp)
 
 internal fun parseConversationNotificationTrampolineIntent(intent: Intent?): ConversationNotificationTarget? {
   if (intent?.action != actionOpenConversationNotification) return null
@@ -271,6 +287,8 @@ class ConversationNotificationLaunchActivity : Activity() {
       if (target != null && app != null) {
         val launchToken = app.conversationNotificationLaunchStore.put(target)
         startActivity(conversationNotificationMainIntent(this, launchToken))
+      } else if (intent?.action == actionSomarkOpenApp) {
+        startActivity(Intent(this, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
       }
     }
     finish()
@@ -366,11 +384,11 @@ internal class ConversationReplyNotifier(
       val generation = checkNotNull(publicationGeneration(target, PendingIntent.FLAG_CANCEL_CURRENT))
       try {
         val contentIntent = contentPendingIntent(target)
-        val assistant = assistantPerson()
+        val assistant = assistantPerson(target.agentId)
         val style =
           NotificationCompat
             .MessagingStyle(Person.Builder().setName(nativeString("You")).build())
-            .setConversationTitle(nativeString("OpenClaw"))
+            .setConversationTitle(assistant.name)
             .setGroupConversation(false)
             .addMessage(text, System.currentTimeMillis(), assistant)
         post(
@@ -380,6 +398,7 @@ internal class ConversationReplyNotifier(
             .setContentText(text)
             .addPerson(assistant)
             .addAction(replyAction(target, generation))
+            .apply { SomarkAgentAvatars.circle(context, target.agentId, 192)?.let { setLargeIcon(it) } }
             .build(),
         )
         true
@@ -463,7 +482,7 @@ internal class ConversationReplyNotifier(
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-      .setContentTitle(nativeString("OpenClaw"))
+      .setContentTitle(agentName(target.agentId))
       .setContentIntent(contentIntent)
       .setPublicVersion(publicVersion(contentIntent))
       .addExtras(Bundle().apply { putParcelable(extraPublicationGeneration, generation) })
@@ -503,7 +522,7 @@ internal class ConversationReplyNotifier(
     val remoteInput =
       RemoteInput
         .Builder(remoteInputReply)
-        .setLabel(nativeString("Reply to OpenClaw…"))
+        .setLabel(nativeString("Reply to %1\$s…", agentName(target.agentId)))
         .build()
     return NotificationCompat.Action
       .Builder(0, nativeString("Reply"), pendingIntent)
@@ -525,22 +544,40 @@ internal class ConversationReplyNotifier(
     val shortcut =
       ShortcutInfoCompat
         .Builder(context, target.shortcutId)
-        .setShortLabel(nativeString("OpenClaw"))
+        .setShortLabel(agentName(target.agentId))
         .setLongLived(true)
-        .setPerson(assistantPerson())
+        .setPerson(assistantPerson(target.agentId))
         .setLocusId(LocusIdCompat(target.shortcutId))
-        .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher))
+        .setIcon(
+          SomarkAgentAvatars.shortcutIcon(context, target.agentId)
+            ?: IconCompat.createWithResource(context, R.mipmap.ic_launcher),
+        )
         .setIntent(conversationNotificationLaunchIntent(context, target))
         .build()
     runCatching { ShortcutManagerCompat.pushDynamicShortcut(context, shortcut) }
   }
 
-  private fun assistantPerson(): Person =
+  /**
+   * Somark (Jagan, Nov 28): chat notifications speak as the agent, with its gateway avatar
+   * (cached by [SomarkAgentAvatars] whenever agents.list loads). Without a cached avatar Android
+   * draws the name's initial.
+   */
+  private fun assistantPerson(agentId: String): Person =
     Person
       .Builder()
-      .setName(nativeString("OpenClaw"))
+      .setName(agentName(agentId))
+      .setKey("agent:$agentId")
+      .setIcon(SomarkAgentAvatars.personIcon(context, agentId))
       .setBot(true)
       .build()
+
+  private fun agentName(agentId: String): String =
+    SomarkAgentFeed
+      .state(context)
+      .agents
+      .firstOrNull { it.id == agentId }
+      ?.name
+      ?: agentId.replaceFirstChar { it.uppercaseChar() }
 
   private fun canPostNotifications(): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
@@ -578,6 +615,7 @@ internal class ConversationReplyNotifier(
         .setContentText(body.lineSequence().firstOrNull { it.isNotBlank() } ?: body)
         .setContentIntent(contentPendingIntent(target))
         .setAutoCancel(true)
+    SomarkAgentAvatars.circle(context, target.agentId, 192)?.let { builder.setLargeIcon(it) }
     SomarkNotificationStyles.applyLayout(builder, style, body)
     if (style.layout == ai.openclaw.app.somark.SomarkStyleLayout.Compact) {
       builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))

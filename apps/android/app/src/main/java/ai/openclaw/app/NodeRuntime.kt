@@ -2097,6 +2097,18 @@ class NodeRuntime internal constructor(
           onSessionDeleted = ::publishChatSessionDeletion,
           onOfflineDefaultAgentRestored = { prepareMainSessionKey(it, MainSessionUpdate.Sync) },
           onAssistantReplyFinalized = { owner, runId, text ->
+            // Somark home-screen widget: every finalized reply, foreground or not.
+            scope.launch {
+              runCatching {
+                ai.openclaw.app.somark.SomarkAgentFeed.record(
+                  appContext,
+                  owner.gatewayStableId,
+                  owner.agentId,
+                  owner.sessionKey,
+                  text,
+                )
+              }
+            }
             if (!_isForeground.value) {
               ConversationReplyNotifier(appContext).show(owner, runId, text)
             }
@@ -6835,6 +6847,51 @@ class NodeRuntime internal constructor(
 
   private fun workspaceAgentId(): String = resolveActiveAgentId().ifEmpty { "main" }
 
+  /**
+   * Somark (Jagan, Nov 28): keeps the home-screen agents widget and the chat-notification avatars
+   * current: records the roster, caches each agent's avatar, then seeds each agent's recent
+   * updates from sessions.list. Best effort; live replies keep the feed current afterwards.
+   */
+  private suspend fun refreshSomarkAgentWidget(
+    gatewayScope: GatewayDataScope,
+    agents: List<GatewayAgentSummary>,
+    defaultAgentId: String,
+  ) {
+    try {
+      val feedAgents =
+        ai.openclaw.app.somark.SomarkAgentFeed.orderAgents(agents, defaultAgentId.ifEmpty { null }) { agentId ->
+          resolveNodeMainSessionKey(agentId)
+        }
+      val rosterChanged = ai.openclaw.app.somark.SomarkAgentFeed.updateAgents(appContext, gatewayScope.stableId, feedAgents)
+      val avatarsChanged =
+        ai.openclaw.app.somark.SomarkAgentAvatars.refresh(
+          appContext,
+          agents.filter { agent -> feedAgents.any { it.id == agent.id } },
+        )
+      if (rosterChanged || avatarsChanged) ai.openclaw.app.somark.SomarkAgentWidget.refresh(appContext)
+      for (agent in feedAgents) {
+        val params =
+          buildJsonObject {
+            put("agentId", JsonPrimitive(agent.id))
+            put("limit", JsonPrimitive(ai.openclaw.app.somark.SomarkAgentFeed.MAX_PER_AGENT + 2))
+            put("includeLastMessage", JsonPrimitive(true))
+            put("includeGlobal", JsonPrimitive(false))
+            put("includeUnknown", JsonPrimitive(false))
+            put("excludeSubagents", JsonPrimitive(true))
+          }
+        val root = requestGatewayObject(gatewayScope, "sessions.list", params.toString()) ?: continue
+        ai.openclaw.app.somark.SomarkAgentFeed.seed(
+          appContext,
+          ai.openclaw.app.somark.SomarkAgentFeed.entriesFromSessionsList(root, gatewayScope.stableId, agent.id),
+        )
+      }
+    } catch (err: CancellationException) {
+      throw err
+    } catch (err: Throwable) {
+      Log.w("SomarkWidget", "agents widget refresh failed: ${err.message}")
+    }
+  }
+
   private suspend fun refreshAgentsFromGateway(
     gatewayScope: GatewayDataScope,
     methods: GatewayMethodsSnapshot,
@@ -6850,6 +6907,7 @@ class NodeRuntime internal constructor(
         if (operatorConnected && chatSelectionSeq.get() != selectionSequence) return@publishGatewayData
         updateGatewayDefaultAgentId(defaultAgentId)
         _gatewayAgents.value = agents
+        scope.launch { refreshSomarkAgentWidget(gatewayScope, agents, defaultAgentId) }
         val selectable = agents.selectableAgents()
         selectedChatAgentId = selectedChatAgentId?.takeIf { id -> selectable.any { it.id == id } }
         val targetAgentId =
