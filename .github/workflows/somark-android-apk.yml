@@ -6,6 +6,17 @@ name: Somark Android APK
 # is a debug APK so the pipeline still proves the code compiles.
 # Signed APKs are published to https://somark.org/builds (passkey-gated) once the tests pass,
 # when the SOMARK_UPLOAD_CLIENT_ID / SOMARK_UPLOAD_CLIENT_SECRET Access service token is set.
+#
+# Runners: Blacksmith (https://docs.blacksmith.sh) when the repository is owned by an
+# organisation with the Blacksmith app installed, GitHub-hosted ubuntu-latest otherwise.
+# Blacksmith serves only organisations, so before the repository moves to one every job stays
+# on GitHub-hosted runners. Sizes: build 8 vCPU (SOMARK_BLACKSMITH_BUILD_SIZE: 4, 8, 16 or 32),
+# tests 4 vCPU, publish 2 vCPU. actions/cache and setup-java are redirected to Blacksmith's
+# colocated cache automatically, so the Gradle and SDK caches need no change.
+# Controls: the manual-run input or the SOMARK_RUNNER repository variable (auto, blacksmith,
+# github); SOMARK_BLACKSMITH=off turns Blacksmith off for auto. Pull requests from forks always
+# run on GitHub-hosted runners. The choice cannot see Blacksmith's health or quota: if jobs sit
+# queued, set SOMARK_RUNNER=github.
 
 on:
   push:
@@ -28,6 +39,11 @@ on:
         description: Publish the signed APK to somark.org/builds
         type: boolean
         default: true
+      runner:
+        description: Where to run (auto = Blacksmith when the repo is in an organisation, else GitHub-hosted)
+        type: choice
+        options: [auto, blacksmith, github]
+        default: auto
 
 permissions:
   contents: read
@@ -40,7 +56,8 @@ concurrency:
 jobs:
   test:
     name: Somark unit tests
-    runs-on: ubuntu-latest
+    # Blacksmith or GitHub-hosted: see the runner notes at the top of this file.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && ((inputs.runner || vars.SOMARK_RUNNER || 'auto') == 'blacksmith' || ((inputs.runner || vars.SOMARK_RUNNER || 'auto') == 'auto' && github.event.repository.owner.type == 'Organization' && vars.SOMARK_BLACKSMITH != 'off')) && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -78,7 +95,7 @@ jobs:
   build:
     name: Build Somark APK
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && ((inputs.runner || vars.SOMARK_RUNNER || 'auto') == 'blacksmith' || ((inputs.runner || vars.SOMARK_RUNNER || 'auto') == 'auto' && github.event.repository.owner.type == 'Organization' && vars.SOMARK_BLACKSMITH != 'off')) && format('blacksmith-{0}vcpu-ubuntu-2404', contains(fromJSON('["4","8","16","32"]'), vars.SOMARK_BLACKSMITH_BUILD_SIZE) && vars.SOMARK_BLACKSMITH_BUILD_SIZE || '8') || 'ubuntu-latest' }}
     timeout-minutes: 60
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
@@ -169,11 +186,18 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # Never leave the decoded keystore on the runner, whichever kind it is.
+      - name: Remove signing keystore
+        if: always() && steps.signing.outputs.keystore != ''
+        env:
+          KEYSTORE: ${{ steps.signing.outputs.keystore }}
+        run: rm -f -- "${KEYSTORE}"
+
   publish:
     name: Publish to somark.org/builds
     needs: [test, build]
     if: needs.build.outputs.signed == 'true' && (github.event_name != 'workflow_dispatch' || inputs.publish)
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && ((inputs.runner || vars.SOMARK_RUNNER || 'auto') == 'blacksmith' || ((inputs.runner || vars.SOMARK_RUNNER || 'auto') == 'auto' && github.event.repository.owner.type == 'Organization' && vars.SOMARK_BLACKSMITH != 'off')) && 'blacksmith-2vcpu-ubuntu-2404' || 'ubuntu-latest' }}
     # An upload problem must not fail the build: the APK stays in the run's artifact,
     # and the job shows red on its own without turning the workflow red.
     continue-on-error: true
