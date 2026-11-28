@@ -3713,6 +3713,8 @@
     {"path":"apps/macos/Sources/OpenClaw/StatusMenuRenderer.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.60b1a7ac8e7d983d","source":"Update ready, restart now?"},
     {"path":"apps/macos/Sources/OpenClaw/StatusMenuRenderer.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.481fe78c79433753","source":"Verbose Logging (Main): Off"},
     {"path":"apps/macos/Sources/OpenClaw/StatusMenuRenderer.swift","kind":"ui-localized-call","surface":"apple","id":"native.apple.e4e915d4e39eac95","source":"Verbose Logging (Main): On"},
+    {"path":"apps/android/app/src/main/java/ai/openclaw/app/somark/SomarkAppUsage.kt","kind":"ui-call","surface":"android","id":"native.android.47ed592303dd5638","source":"Allow usage access"},
+    {"path":"apps/android/app/src/main/java/ai/openclaw/app/somark/SomarkAppUsage.kt","kind":"ui-call","surface":"android","id":"native.android.7d1c300b22fba17f","source":"Turn on Usage data access for Somark so Solen can arrange your home screen around the apps you use."},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatSessionIconPicker.swift","kind":"ui-call","surface":"apple","id":"native.apple.5523dc73bedef49c","source":"Custom emoji"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatSessionIconPicker.swift","kind":"ui-call","surface":"apple","id":"native.apple.d800fa5d7ab06b98","source":"Done"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatSessionIconPicker.swift","kind":"ui-call","surface":"apple","id":"native.apple.8b585109b802c786","source":"Icon & color"},

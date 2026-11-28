@@ -11,6 +11,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Somark: keeps the screen on during an Arrange session Jagan allowed (normal permission, no prompt). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Somark: app usage for laying out the home screen; Jagan grants it under Usage data access. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Somark: agent calls are self-managed Telecom calls (lock screen, Bluetooth, ringing). -->

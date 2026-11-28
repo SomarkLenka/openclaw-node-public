@@ -46,6 +46,7 @@ object SomarkCapabilityRegistry {
     listOf(
       Capability("device.status", "Device status and health", listOf(OpenClawDeviceCommand.Status.rawValue, OpenClawDeviceCommand.Info.rawValue, OpenClawDeviceCommand.Health.rawValue, OpenClawDeviceCommand.Permissions.rawValue), SomarkPrivilegeLevel.Install),
       Capability("device.apps", "Installed apps", listOf(OpenClawDeviceCommand.Apps.rawValue), SomarkPrivilegeLevel.Install),
+      Capability("apps.usage", "App usage (time and opens per app)", listOf(SomarkAppUsage.COMMAND), SomarkPrivilegeLevel.SpecialAccess),
       Capability("system.notify", "Post a notification", listOf(OpenClawSystemCommand.Notify.rawValue), SomarkPrivilegeLevel.RuntimePermissions),
       Capability("location", "Location", listOf(OpenClawLocationCommand.Get.rawValue), SomarkPrivilegeLevel.RuntimePermissions),
       Capability("camera", "Camera", listOf(OpenClawCameraCommand.List.rawValue, OpenClawCameraCommand.Snap.rawValue, OpenClawCameraCommand.Clip.rawValue), SomarkPrivilegeLevel.RuntimePermissions),

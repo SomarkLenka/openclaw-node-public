@@ -44,3 +44,12 @@ class SomarkArrangeSessionTest {
     assertEquals(SomarkArrangeSession.State.Idle, SomarkArrangeSession.state)
   }
 }
+
+class SomarkAppUsageTest {
+  @Test
+  fun `apps rank by time in the foreground, then opens, then name`() {
+    fun u(label: String, ms: Long, opens: Int) = SomarkAppUsage.AppUsage(label, label, ms, opens, 0, 0)
+    val ranked = listOf(u("b", 10, 1), u("a", 10, 1), u("c", 10, 5), u("d", 99, 0)).sortedWith(SomarkAppUsage.rankOrder)
+    assertEquals(listOf("d", "c", "a", "b"), ranked.map { it.label })
+  }
+}
