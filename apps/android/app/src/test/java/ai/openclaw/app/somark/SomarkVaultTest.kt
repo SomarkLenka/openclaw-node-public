@@ -2,6 +2,7 @@ package ai.openclaw.app.somark
 
 import ai.openclaw.app.somark.vault.SomarkContext
 import ai.openclaw.app.somark.vault.SomarkEntryDraft
+import ai.openclaw.app.somark.vault.SomarkGraphPoint
 import ai.openclaw.app.somark.vault.SomarkVaultApi
 import ai.openclaw.app.somark.vault.SomarkVaultCredential
 import ai.openclaw.app.somark.vault.SomarkVaultCredentials
@@ -140,7 +141,16 @@ class SomarkVaultTest {
     val linked = listOf(dist("n1", "n2"), dist("n2", "n3"), dist("n1", "n3")).average()
     val unlinked = listOf(dist("n1", "n7"), dist("n4", "n9"), dist("n5", "n11")).average()
     assertTrue("linked $linked should be shorter than unlinked $unlinked", linked < unlinked)
-    assertTrue(first.values.all { it.x in -500f..500f && it.y in -500f..500f })
+    // Cards are 240 units wide, so centres keep roughly a card's distance apart.
+    val closest = ids.flatMap { a -> ids.filter { it > a }.map { b -> dist(a, b) } }.min()
+    assertTrue("closest pair $closest should leave room for cards", closest > 200f)
+  }
+
+  @Test
+  fun `the graph layout keeps known positions when nothing is new`() {
+    val ids = listOf("a", "b", "c")
+    val known = mapOf("a" to SomarkGraphPoint(10f, 20f), "b" to SomarkGraphPoint(400f, 0f), "c" to SomarkGraphPoint(0f, 500f))
+    assertEquals(known, somarkGraphLayout(ids, listOf("a" to "b"), initial = known))
   }
 
   @Test

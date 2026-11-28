@@ -74,6 +74,12 @@ internal data class SomarkEntry(
   @SerialName("created_at") val createdAt: String? = null,
   @SerialName("updated_at") val updatedAt: String? = null,
   @SerialName("updated_by") val updatedBy: String? = null,
+  @SerialName("occurred_at") val occurredAt: String? = null,
+  /** Graph only: the opening text of the page with markdown removed, for cards without a summary. */
+  val excerpt: String = "",
+  /** Graph only: the entry's first few files, which decide whether it draws as an image or a file. */
+  val attachments: List<SomarkAttachment> = emptyList(),
+  @SerialName("attachment_count") val attachmentCount: Int = 0,
 )
 
 @Serializable
@@ -452,8 +458,19 @@ internal class SomarkVaultApi(
 
   suspend fun history(id: String): SomarkHistory = decode(get(url("api", "entries", id, "history")))
 
-  suspend fun graph(limit: Int = 300): SomarkGraph =
-    decode(get(url("api", "graph").newBuilder().addQueryParameter("limit", limit.coerceIn(1, 500).toString()).build()))
+  suspend fun graph(
+    limit: Int = 2000,
+    includeArchived: Boolean = false,
+  ): SomarkGraph =
+    decode(
+      get(
+        url("api", "graph")
+          .newBuilder()
+          .addQueryParameter("limit", limit.coerceIn(1, 2000).toString())
+          .apply { if (includeArchived) addQueryParameter("include_archived", "1") }
+          .build(),
+      ),
+    )
 
   suspend fun createRelation(
     sourceId: String,
