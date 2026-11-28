@@ -26,11 +26,12 @@ import java.text.DateFormat
 import java.util.Date
 
 /**
- * Arrange sessions: the only time screen control (mobile.ui.observe/act) works on this phone.
+ * Arrange sessions: the only time screen control (mobile.ui.act) works on this phone. Observing
+ * the screen (mobile.ui.observe) keeps its earlier rules (the gateway allowlist and the denylist).
  *
  * An agent asks with `somark.arrange.start`; Jagan allows it from the notification. For the
- * session's minutes the screen is kept on, and screen control is limited to the home app
- * (One UI Home): observe and act are refused whenever anything else is in the foreground, so a
+ * session's minutes the screen is kept on, and acting is limited to the home app
+ * (One UI Home): taps, swipes and drags are refused whenever anything else is in the foreground, so a
  * stray tap that opens an app or the lock screen stops the agent until it presses Home. Global
  * actions (Home, Back) always work inside a session so the agent can recover. The session ends at
  * its time limit, on `somark.arrange.end`, or when Jagan taps Stop.
@@ -81,7 +82,7 @@ object SomarkArrangeSession {
 
   internal var clock: () -> Long = SystemClock::elapsedRealtime
 
-  /** Null when screen control may run now; otherwise the refusal code and message. */
+  /** Null when this mobile.ui.act may run now; otherwise the refusal code and message. */
   fun refusal(
     foregroundPackage: String?,
     globalAction: Boolean,

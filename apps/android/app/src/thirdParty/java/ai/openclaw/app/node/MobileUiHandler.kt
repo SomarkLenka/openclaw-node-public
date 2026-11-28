@@ -51,7 +51,6 @@ class MobileUiHandler {
         // Somark: never capture a denied app's screen. Checked before and after the capture,
         // because the foreground app can change while the snapshot is taken.
         if (isForegroundAppDenied()) return@withLock somarkDeniedError()
-        arrangeRefusal(globalAction = false)?.let { return@withLock it }
         val snapshot = executor.observe()
         if (ai.openclaw.app.somark.SomarkAppDenylist.isDenied(snapshot.packageName) || isForegroundAppDenied()) {
           executor.forget()
@@ -87,7 +86,7 @@ class MobileUiHandler {
   private fun isForegroundAppDenied(): Boolean =
     ai.openclaw.app.somark.SomarkAppDenylist.isDenied(OpenClawAccessibilityService.instance?.foregroundPackageName())
 
-  /** Somark: screen control on this phone works only inside an Arrange session Jagan allowed. */
+  /** Somark: acting on the screen works only inside an Arrange session Jagan allowed. */
   private fun arrangeRefusal(globalAction: Boolean): GatewaySession.InvokeResult? =
     ai.openclaw.app.somark.SomarkArrangeSession
       .refusal(OpenClawAccessibilityService.instance?.foregroundPackageName(), globalAction)
