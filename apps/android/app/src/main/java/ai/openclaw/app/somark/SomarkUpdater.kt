@@ -5,7 +5,6 @@ import ai.openclaw.app.NodeForegroundService
 import ai.openclaw.app.gateway.GatewaySession
 import ai.openclaw.app.i18n.nativeString
 import ai.openclaw.app.node.nodeInvokeError
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -245,13 +244,11 @@ internal object SomarkUpdater {
 
   internal const val EXTRA_VERSION = "somark.update.version"
 
-  private fun ensureChannel(context: Context) {
-    val manager = context.getSystemService(NotificationManager::class.java) ?: return
-    manager.createNotificationChannel(
-      NotificationChannel(CHANNEL_ID, nativeString("App updates"), NotificationManager.IMPORTANCE_LOW).apply {
-        description = nativeString("New Somark versions from somark.org")
-      },
-    )
+  /** Update notices use Jagan's Update style (Notification Styles), never a default sound. */
+  private fun ensureChannel(context: Context): String? {
+    runCatching { context.getSystemService(NotificationManager::class.java)?.deleteNotificationChannel(CHANNEL_ID) }
+    val style = SomarkNotificationStyles.style(context, SomarkNotificationStyles.UPDATE) ?: return null
+    return SomarkNotificationStyles.ensureChannel(context, style)
   }
 
   private fun post(
@@ -262,10 +259,10 @@ internal object SomarkUpdater {
     action: NotificationCompat.Action? = null,
   ) {
     runCatching {
-      ensureChannel(context)
+      val channelId = ensureChannel(context) ?: return@runCatching
       val notification =
         NotificationCompat
-          .Builder(context, CHANNEL_ID)
+          .Builder(context, channelId)
           .setSmallIcon(SomarkIcons.smallIcon(context))
           .setContentTitle(title)
           .setContentText(text)
@@ -391,8 +388,9 @@ class SomarkUpdateReceiver : BroadcastReceiver() {
       PackageInstaller.STATUS_PENDING_USER_ACTION -> {
         @Suppress("DEPRECATION")
         val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
-        // Opening the prompt directly works while Somark is on screen; the notification covers the rest.
-        runCatching { context.startActivity(Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        // Somark (Jagan, Nov 28): opening the installer prompt from inside the app gets blocked on the
+        // Fold, while tapping the notification from outside the app works. Every install (Check for
+        // updates, the automatic check, the gateway) therefore ends in this notification.
         SomarkUpdater.notifyConfirm(context, confirm, version)
       }
       PackageInstaller.STATUS_SUCCESS -> Unit
