@@ -6,6 +6,13 @@ name: Somark Android APK
 # is a debug APK so the pipeline still proves the code compiles.
 # Signed APKs are published to https://somark.org/builds (passkey-gated) once the tests pass,
 # when the SOMARK_UPLOAD_CLIENT_ID / SOMARK_UPLOAD_CLIENT_SECRET Access service token is set.
+#
+# Runner choice: every job runs on Jagan's laptop (self-hosted, label somark-laptop, see
+# .github/somark-runner/README.md) when it is online, and on ubuntu-latest otherwise, so a
+# build never waits on a laptop that is off. The pick-runner job decides; it needs the
+# SOMARK_RUNNER_STATUS_TOKEN secret (fine-grained PAT, this repo only, Administration: read)
+# to see runner status, and without it everything stays on ubuntu-latest. The SOMARK_RUNNER
+# repository variable or the manual-run input can force "laptop" or "github".
 
 on:
   push:
@@ -28,6 +35,11 @@ on:
         description: Publish the signed APK to somark.org/builds
         type: boolean
         default: true
+      runner:
+        description: Where to run (auto = laptop when online, else GitHub-hosted)
+        type: choice
+        options: [auto, laptop, github]
+        default: auto
 
 permissions:
   contents: read
@@ -38,9 +50,52 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  pick-runner:
+    name: Pick runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      runs-on: ${{ steps.pick.outputs.runs-on }}
+    steps:
+      - name: Pick laptop or GitHub-hosted runner
+        id: pick
+        env:
+          GH_TOKEN: ${{ secrets.SOMARK_RUNNER_STATUS_TOKEN }}
+          REQUESTED: ${{ inputs.runner || vars.SOMARK_RUNNER || 'auto' }}
+          RUNNER_LABEL: somark-laptop
+        run: |
+          set -uo pipefail
+          hosted='"ubuntu-latest"'
+          laptop="[\"self-hosted\",\"${RUNNER_LABEL}\"]"
+          choose() {
+            echo "runs-on=$1" >> "${GITHUB_OUTPUT}"
+            echo "Somark runner: $1 ($2)" | tee -a "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          }
+          case "${REQUESTED}" in
+            github) choose "${hosted}" "forced by SOMARK_RUNNER or run input" ;;
+            laptop) choose "${laptop}" "forced by SOMARK_RUNNER or run input; queues until the laptop is online" ;;
+            auto) ;;
+            *) echo "::warning::Unknown runner choice '${REQUESTED}' (expected auto, laptop or github); using auto." ;;
+          esac
+          if [[ -z "${GH_TOKEN}" ]]; then
+            choose "${hosted}" "SOMARK_RUNNER_STATUS_TOKEN is not set, so laptop status is unknown"
+          fi
+          # A failed or slow status check must never block the build: fall back to GitHub-hosted.
+          if ! online="$(timeout 30 gh api "repos/${GITHUB_REPOSITORY}/actions/runners" --paginate               --jq "[.runners[] | select(.status == \"online\") | select(any(.labels[]; .name == \"${RUNNER_LABEL}\"))] | length")"; then
+            echo "::warning::Could not read runner status (check that SOMARK_RUNNER_STATUS_TOKEN has Administration: read on this repo)."
+            choose "${hosted}" "runner status check failed"
+          fi
+          online="$(printf '%s' "${online}" | awk '{ total += $1 } END { print total + 0 }')"
+          if (( online > 0 )); then
+            choose "${laptop}" "${online} ${RUNNER_LABEL} runner(s) online"
+          fi
+          choose "${hosted}" "no ${RUNNER_LABEL} runner online"
+
   test:
     name: Somark unit tests
-    runs-on: ubuntu-latest
+    needs: pick-runner
+    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -77,8 +132,9 @@ jobs:
 
   build:
     name: Build Somark APK
+    needs: pick-runner
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
     timeout-minutes: 60
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
@@ -169,11 +225,18 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # A self-hosted workspace outlives the job, so never leave the decoded keystore behind.
+      - name: Remove signing keystore
+        if: always() && steps.signing.outputs.keystore != ''
+        env:
+          KEYSTORE: ${{ steps.signing.outputs.keystore }}
+        run: rm -f -- "${KEYSTORE}"
+
   publish:
     name: Publish to somark.org/builds
-    needs: [test, build]
+    needs: [pick-runner, test, build]
     if: needs.build.outputs.signed == 'true' && (github.event_name != 'workflow_dispatch' || inputs.publish)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
     # An upload problem must not fail the build: the APK stays in the run's artifact,
     # and the job shows red on its own without turning the workflow red.
     continue-on-error: true
