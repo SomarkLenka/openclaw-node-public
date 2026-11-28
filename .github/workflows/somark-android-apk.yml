@@ -13,6 +13,13 @@ name: Somark Android APK
 # SOMARK_RUNNER_STATUS_TOKEN secret (fine-grained PAT, this repo only, Administration: read)
 # to see runner status, and without it everything stays on ubuntu-latest. The SOMARK_RUNNER
 # repository variable or the manual-run input can force "laptop" or "github".
+#
+# "do" runs the jobs on a throwaway DigitalOcean droplet made from a warm snapshot
+# (.github/somark-do/README.md): pick-runner creates it with one just-in-time runner per job,
+# the teardown job destroys it (and refreshes the snapshot when due) whatever the outcome,
+# and somark-do-sweeper.yml removes any droplet a failed teardown left behind. If the droplet
+# cannot be created or its runners do not come online in time, the run falls back to
+# ubuntu-latest.
 
 on:
   push:
@@ -36,10 +43,14 @@ on:
         type: boolean
         default: true
       runner:
-        description: Where to run (auto = laptop when online, else GitHub-hosted)
+        description: Where to run (auto = laptop when online, else GitHub-hosted; do = DigitalOcean droplet)
         type: choice
-        options: [auto, laptop, github]
+        options: [auto, laptop, github, do]
         default: auto
+      refresh-snapshot:
+        description: With runner do, snapshot this run's droplet afterwards even if the snapshot is current
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,14 +64,24 @@ jobs:
   pick-runner:
     name: Pick runner
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    # A droplet from a fresh image (no snapshot yet) needs up to 15 minutes to provision.
+    timeout-minutes: 20
     outputs:
-      runs-on: ${{ steps.pick.outputs.runs-on }}
+      runs-on: ${{ steps.final.outputs.runs-on }}
+      runs-on-test: ${{ steps.final.outputs.runs-on-test }}
+      runs-on-build: ${{ steps.final.outputs.runs-on-build }}
+      runs-on-publish: ${{ steps.final.outputs.runs-on-publish }}
+      kind: ${{ steps.final.outputs.kind }}
+      droplet-id: ${{ steps.final.outputs.droplet-id }}
+      image-kind: ${{ steps.launch.outputs.image-kind }}
+      snapshot-name: ${{ steps.launch.outputs.snapshot-name }}
+      snapshot-created: ${{ steps.launch.outputs.snapshot-created }}
+      boot-seconds: ${{ steps.launch.outputs.boot-seconds }}
     steps:
       - name: Pick laptop or GitHub-hosted runner
         id: pick
         env:
-          GH_TOKEN: ${{ secrets.SOMARK_RUNNER_STATUS_TOKEN }}
+          GH_TOKEN: ${{ secrets.SOMARK_RUNNER_STATUS_TOKEN || secrets.SOMARK_RUNNER_ADMIN_TOKEN }}
           REQUESTED: ${{ inputs.runner || vars.SOMARK_RUNNER || 'auto' }}
           RUNNER_LABEL: somark-laptop
         run: |
@@ -75,8 +96,11 @@ jobs:
           case "${REQUESTED}" in
             github) choose "${hosted}" "forced by SOMARK_RUNNER or run input" ;;
             laptop) choose "${laptop}" "forced by SOMARK_RUNNER or run input; queues until the laptop is online" ;;
+            do)
+              echo "do=true" >> "${GITHUB_OUTPUT}"
+              choose "${hosted}" "DigitalOcean requested; ubuntu-latest if the droplet cannot start" ;;
             auto) ;;
-            *) echo "::warning::Unknown runner choice '${REQUESTED}' (expected auto, laptop or github); using auto." ;;
+            *) echo "::warning::Unknown runner choice '${REQUESTED}' (expected auto, laptop, github or do); using auto." ;;
           esac
           if [[ -z "${GH_TOKEN}" ]]; then
             choose "${hosted}" "SOMARK_RUNNER_STATUS_TOKEN is not set, so laptop status is unknown"
@@ -92,10 +116,71 @@ jobs:
           fi
           choose "${hosted}" "no ${RUNNER_LABEL} runner online"
 
+      - name: Launch DigitalOcean droplet
+        id: launch
+        if: steps.pick.outputs.do == 'true'
+        env:
+          DO_TOKEN: ${{ secrets.SOMARK_DO_TOKEN }}
+          GH_ADMIN_TOKEN: ${{ secrets.SOMARK_RUNNER_ADMIN_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          SOMARK_DO_REGION: ${{ vars.SOMARK_DO_REGION || 'blr1' }}
+          SOMARK_DO_SIZE: ${{ vars.SOMARK_DO_SIZE || 'c-16' }}
+          # Pull requests only run the unit tests; pushes and manual runs also build and publish.
+          SOMARK_ROLES: ${{ github.event_name == 'pull_request' && 'test' || 'test build publish' }}
+        run: |
+          set -uo pipefail
+          if [[ -z "${DO_TOKEN}" || -z "${GH_ADMIN_TOKEN}" ]]; then
+            echo "::warning::SOMARK_DO_TOKEN or SOMARK_RUNNER_ADMIN_TOKEN is not set; using ubuntu-latest."
+            exit 0
+          fi
+          dir="${RUNNER_TEMP}/somark-do"
+          mkdir -p "${dir}"
+          for file in do.sh boot.sh; do
+            gh api -H "Accept: application/vnd.github.raw" \
+              "repos/${GITHUB_REPOSITORY}/contents/.github/somark-do/${file}?ref=${GITHUB_SHA}" > "${dir}/${file}" || exit 0
+          done
+          if bash "${dir}/do.sh" launch; then
+            echo "ready=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "::warning::The DigitalOcean droplet did not start; this run uses ubuntu-latest."
+          fi
+
+      - name: Runner outputs
+        id: final
+        env:
+          PICKED: ${{ steps.pick.outputs.runs-on }}
+          DO_READY: ${{ steps.launch.outputs.ready }}
+          DROPLET_ID: ${{ steps.launch.outputs.droplet-id }}
+          PREFIX: somark-do-${{ github.run_id }}-${{ github.run_attempt }}
+          IMAGE_KIND: ${{ steps.launch.outputs.image-kind }}
+          SNAPSHOT_NAME: ${{ steps.launch.outputs.snapshot-name }}
+          BOOT_SECONDS: ${{ steps.launch.outputs.boot-seconds }}
+        run: |
+          set -euo pipefail
+          # The teardown job keys off droplet-id, so pass it on even if launch failed half way.
+          echo "droplet-id=${DROPLET_ID}" >> "${GITHUB_OUTPUT}"
+          echo "runs-on=${PICKED}" >> "${GITHUB_OUTPUT}"
+          if [[ "${DO_READY}" == "true" ]]; then
+            for role in test build publish; do
+              echo "runs-on-${role}=[\"${PREFIX}-${role}\"]" >> "${GITHUB_OUTPUT}"
+            done
+            echo "kind=do" >> "${GITHUB_OUTPUT}"
+            echo "Somark runner: DigitalOcean droplet ${DROPLET_ID} from ${IMAGE_KIND} ${SNAPSHOT_NAME}, runners online after ${BOOT_SECONDS}s" | tee -a "${GITHUB_STEP_SUMMARY}"
+          else
+            for role in test build publish; do
+              echo "runs-on-${role}=${PICKED}" >> "${GITHUB_OUTPUT}"
+            done
+            if [[ "${PICKED}" == *somark-laptop* ]]; then
+              echo "kind=laptop" >> "${GITHUB_OUTPUT}"
+            else
+              echo "kind=github" >> "${GITHUB_OUTPUT}"
+            fi
+          fi
+
   test:
     name: Somark unit tests
     needs: pick-runner
-    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
+    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on-test) }}
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -114,7 +199,8 @@ jobs:
         id: android-toolchain
         uses: ./.github/actions/setup-android-toolchain
         with:
-          cache-mode: read-write
+          # A DigitalOcean droplet already holds ~/.gradle and the SDK from its snapshot.
+          cache-mode: ${{ needs.pick-runner.outputs.kind == 'do' && 'off' || 'read-write' }}
           gradle-cache-key: somark-test
           install-native-deps: "true"
 
@@ -122,8 +208,14 @@ jobs:
         working-directory: apps/android
         env:
           JAVA_HOME: ${{ steps.android-toolchain.outputs.gradle-java-home }}
+          RUNNER_KIND: ${{ needs.pick-runner.outputs.kind }}
         run: |
-          ./gradlew --no-daemon :app:testThirdPartyDebugUnitTest \
+          extra=()
+          if [[ "${RUNNER_KIND}" == "do" ]]; then
+            # Warm droplet: reuse task outputs from the snapshot's local build cache, with more heap.
+            extra=(--build-cache "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8 --enable-native-access=ALL-UNNAMED -XX:+UseParallelGC -XX:ReservedCodeCacheSize=512m")
+          fi
+          ./gradlew --no-daemon "${extra[@]}" :app:testThirdPartyDebugUnitTest \
             --tests 'ai.openclaw.app.somark.*' \
             --tests 'ai.openclaw.app.node.InvokeDispatcherTest' \
             --tests 'ai.openclaw.app.node.SystemHandlerTest' \
@@ -134,10 +226,11 @@ jobs:
     name: Build Somark APK
     needs: pick-runner
     if: github.event_name != 'pull_request'
-    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
+    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on-build) }}
     timeout-minutes: 60
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
+      deps-hash: ${{ steps.deps.outputs.hash }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -153,7 +246,7 @@ jobs:
         id: android-toolchain
         uses: ./.github/actions/setup-android-toolchain
         with:
-          cache-mode: read-write
+          cache-mode: ${{ needs.pick-runner.outputs.kind == 'do' && 'off' || 'read-write' }}
           gradle-cache-key: somark-release
           install-native-deps: "true"
 
@@ -191,20 +284,32 @@ jobs:
           echo "keystore=${keystore}" >> "${GITHUB_OUTPUT}"
           echo "signed=true" >> "${GITHUB_OUTPUT}"
 
+      - name: Gradle dependency fingerprint
+        id: deps
+        env:
+          HASH: ${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle/libs.versions.toml', 'apps/android/**/*.gradle.kts', 'apps/android/gradle.properties') }}
+        run: echo "hash=${HASH}" >> "${GITHUB_OUTPUT}"
+
       - name: Build signed release APK
         if: steps.signing.outputs.signed == 'true'
         working-directory: apps/android
         env:
           JAVA_HOME: ${{ steps.android-toolchain.outputs.gradle-java-home }}
+          RUNNER_KIND: ${{ needs.pick-runner.outputs.kind }}
           ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_STORE_FILE: ${{ steps.signing.outputs.keystore }}
           ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_STORE_PASSWORD: ${{ env.SOMARK_STORE_PASSWORD_CLEAN }}
           ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_KEY_ALIAS: ${{ env.SOMARK_KEY_ALIAS_CLEAN }}
           ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_KEY_PASSWORD: ${{ env.SOMARK_KEY_PASSWORD_CLEAN }}
         run: |
           built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          extra=()
+          if [[ "${RUNNER_KIND}" == "do" ]]; then
+            # Warm droplet: local build cache from the snapshot, and room for R8 full mode.
+            extra=(--build-cache "-Dorg.gradle.jvmargs=-Xmx8g -Dfile.encoding=UTF-8 --enable-native-access=ALL-UNNAMED -XX:+UseParallelGC -XX:ReservedCodeCacheSize=512m")
+          fi
           # lintVital re-runs lint on every release build (about two minutes, competing with R8);
           # the APK job skips it.
-          ./gradlew --no-daemon \
+          ./gradlew --no-daemon "${extra[@]}" \
             -PopenclawBuildCommit="${GITHUB_SHA}" \
             -PopenclawBuildTimestamp="${built_at}" \
             :app:assembleThirdPartyRelease \
@@ -215,7 +320,11 @@ jobs:
         working-directory: apps/android
         env:
           JAVA_HOME: ${{ steps.android-toolchain.outputs.gradle-java-home }}
-        run: ./gradlew --no-daemon :app:assembleThirdPartyDebug
+          RUNNER_KIND: ${{ needs.pick-runner.outputs.kind }}
+        run: |
+          extra=()
+          [[ "${RUNNER_KIND}" == "do" ]] && extra=(--build-cache)
+          ./gradlew --no-daemon "${extra[@]}" :app:assembleThirdPartyDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -236,7 +345,7 @@ jobs:
     name: Publish to somark.org/builds
     needs: [pick-runner, test, build]
     if: needs.build.outputs.signed == 'true' && (github.event_name != 'workflow_dispatch' || inputs.publish)
-    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
+    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on-publish) }}
     # An upload problem must not fail the build: the APK stays in the run's artifact,
     # and the job shows red on its own without turning the workflow red.
     continue-on-error: true
@@ -307,3 +416,70 @@ jobs:
             echo "- Download (passkey): https://somark.org${path}"
             echo "- All builds: https://somark.org/builds"
           } >> "${GITHUB_STEP_SUMMARY}"
+
+  teardown:
+    name: Tear down DigitalOcean droplet
+    needs: [pick-runner, test, build, publish]
+    # always(): a failed or cancelled run must still destroy its droplet.
+    if: always() && needs.pick-runner.outputs.droplet-id != ''
+    runs-on: ubuntu-latest
+    # Covers a snapshot refresh (shutdown, snapshot, rotation); a plain destroy takes seconds.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Destroy droplet, refresh snapshot when due, report cost and timing
+        id: teardown
+        env:
+          DO_TOKEN: ${{ secrets.SOMARK_DO_TOKEN }}
+          GH_ADMIN_TOKEN: ${{ secrets.SOMARK_RUNNER_ADMIN_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SOMARK_DO_REGION: ${{ vars.SOMARK_DO_REGION || 'blr1' }}
+          SOMARK_DO_SIZE: ${{ vars.SOMARK_DO_SIZE || 'c-16' }}
+          SOMARK_DO_SNAPSHOT_KEEP: ${{ vars.SOMARK_DO_SNAPSHOT_KEEP || '2' }}
+          SOMARK_DO_SNAPSHOT_MAX_AGE_DAYS: ${{ vars.SOMARK_DO_SNAPSHOT_MAX_AGE_DAYS || '7' }}
+          DROPLET_ID: ${{ needs.pick-runner.outputs.droplet-id }}
+          IMAGE_KIND: ${{ needs.pick-runner.outputs.image-kind }}
+          SNAPSHOT_NAME: ${{ needs.pick-runner.outputs.snapshot-name }}
+          SNAPSHOT_CREATED: ${{ needs.pick-runner.outputs.snapshot-created }}
+          BOOT_SECONDS: ${{ needs.pick-runner.outputs.boot-seconds }}
+          EVENT_NAME: ${{ github.event_name }}
+          TEST_RESULT: ${{ needs.test.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          DEPS_HASH: ${{ needs.build.outputs.deps-hash }}
+          FORCE_REFRESH: ${{ inputs.refresh-snapshot || false }}
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/somark-do"
+          mkdir -p "${dir}"
+          gh api -H "Accept: application/vnd.github.raw" \
+            "repos/${GITHUB_REPOSITORY}/contents/.github/somark-do/do.sh?ref=${GITHUB_SHA}" > "${dir}/do.sh"
+          bash "${dir}/do.sh" teardown
+
+      # Best effort: the same report in the somark.org event log (type ci.somark.build).
+      - name: Log the report to somark.org
+        if: always() && steps.teardown.outputs.report-file != ''
+        continue-on-error: true
+        env:
+          UPLOAD_CLIENT_ID: ${{ secrets.SOMARK_UPLOAD_CLIENT_ID }}
+          UPLOAD_CLIENT_SECRET: ${{ secrets.SOMARK_UPLOAD_CLIENT_SECRET }}
+          REPORT_FILE: ${{ steps.teardown.outputs.report-file }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          client_id="$(printf '%s' "${UPLOAD_CLIENT_ID}" | tr -d '[:space:]')"
+          client_secret="$(printf '%s' "${UPLOAD_CLIENT_SECRET}" | tr -d '[:space:]')"
+          [[ -n "${client_id}" && -n "${client_secret}" ]] || exit 0
+          echo "::add-mask::${client_secret}"
+          body="$(jq -c --arg url "${RUN_URL}" --arg ext "somark-do-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            '{events: [{type: "ci.somark.build", level: "info", source: "github-actions", external_id: $ext,
+              message: "Somark APK run on DigitalOcean \(.size) (\(.region)): droplet \(.billed_seconds)s, \(.cost_usd)",
+              data: (. + {run_url: $url})}]}' "${REPORT_FILE}")"
+          curl -sS --fail-with-body --max-time 30 -X POST https://api.somark.org/api/events \
+            -H "CF-Access-Client-Id: ${client_id}" \
+            -H "CF-Access-Client-Secret: ${client_secret}" \
+            -H "X-Somark-Intent: write" \
+            -H "Content-Type: application/json" \
+            --data "${body}" | jq -c .
