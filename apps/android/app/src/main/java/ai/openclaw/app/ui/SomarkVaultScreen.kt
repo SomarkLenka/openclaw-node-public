@@ -73,7 +73,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
-private enum class VaultView { Pages, Tasks, Graph, Contexts, Sites, Sharing, Log }
+private enum class VaultView { Graph, Pages, Tasks, Contexts, Sites, Sharing, Log }
 
 /** Where the Vault tab is: the list, one page, or the editor for a new or existing page. */
 private sealed interface VaultRoute {
@@ -208,7 +208,7 @@ private fun VaultHome(
   val scope = rememberCoroutineScope()
   var contexts by remember { mutableStateOf<List<SomarkContext>?>(null) }
   var contextsError by remember { mutableStateOf<String?>(null) }
-  var view by rememberSaveable { mutableStateOf(VaultView.Pages) }
+  var view by rememberSaveable { mutableStateOf(VaultView.Graph) }
   var query by rememberSaveable { mutableStateOf("") }
   var category by rememberSaveable { mutableStateOf<String?>(null) }
   var loading by remember { mutableStateOf(false) }
@@ -339,7 +339,7 @@ private fun VaultHome(
         moveError?.let { message -> item { Text(text = message, style = ClawTheme.type.caption, color = ClawTheme.colors.danger) } }
 
         if (view == VaultView.Graph) {
-          item { VaultGraphView(api = api, nonce = workspaceNonce, onOpen = onOpen) }
+          item { VaultGraphView(api = api, nonce = workspaceNonce, onOpen = onOpen, modifier = Modifier.fillParentMaxHeight(0.92f)) }
         } else if (view == VaultView.Sites) {
           item { VaultSitesList(api = api, nonce = workspaceNonce, onOpen = onOpenSite) }
         } else if (view == VaultView.Sharing) {
