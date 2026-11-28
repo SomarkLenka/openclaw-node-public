@@ -5,7 +5,6 @@ import ai.openclaw.app.i18n.nativeString
 import ai.openclaw.app.node.nodeInvokeError
 import ai.openclaw.app.node.parseJsonInt
 import ai.openclaw.app.node.parseJsonParamsObject
-import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.usage.UsageEvents
@@ -13,7 +12,6 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Process
 import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -50,15 +48,15 @@ object SomarkAppUsage {
     val lastUsedMs: Long,
   )
 
+  /**
+   * Android returns an empty list, not an error, when Usage Access is off; a phone in use always
+   * has some usage in the last week, so an empty week means the grant is missing.
+   */
   fun hasAccess(context: Context): Boolean =
     runCatching {
-      val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false
-      val mode = appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-      if (mode == AppOpsManager.MODE_DEFAULT) {
-        context.checkCallingOrSelfPermission(android.Manifest.permission.PACKAGE_USAGE_STATS) == PackageManager.PERMISSION_GRANTED
-      } else {
-        mode == AppOpsManager.MODE_ALLOWED
-      }
+      val usm = context.getSystemService(UsageStatsManager::class.java) ?: return false
+      val now = System.currentTimeMillis()
+      usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 7 * DAY_MS, now).orEmpty().isNotEmpty()
     }.getOrDefault(false)
 
   fun handleUsage(
