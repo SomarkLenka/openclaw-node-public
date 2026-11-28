@@ -84,7 +84,7 @@ class SomarkNotificationStylesTest {
     assertTrue(SomarkNotificationStyles.handleSet(context, """{"styles":[{"id":"digest","layout":"compact"},{"id":"family"}]}""").ok)
     SomarkNotificationStyles.reloadForTest()
     val reloaded = Json.parseToJsonElement(SomarkNotificationStyles.handleGet(context).payloadJson!!).jsonObject
-    assertEquals(6, reloaded["styles"]!!.jsonArray.size)
+    assertEquals(7, reloaded["styles"]!!.jsonArray.size)
 
     assertTrue(SomarkNotificationStyles.handleSet(context, """{"reset":["digest","family"]}""").ok)
     assertEquals(SomarkStyleLayout.Expanded, SomarkNotificationStyles.style(context, "digest")!!.layout)

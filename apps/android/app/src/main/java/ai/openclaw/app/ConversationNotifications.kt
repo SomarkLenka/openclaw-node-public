@@ -7,7 +7,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -363,7 +362,7 @@ internal class ConversationReplyNotifier(
       val text = assistantText.trim().takeIf(String::isNotEmpty) ?: return@synchronized false
       if (!canPostNotifications()) return@synchronized false
       val channelId = channelFor(target) ?: return@synchronized false
-      if (channelId != conversationChannelId) return@synchronized showDigest(target, channelId, text)
+      if (channelId != chatStyleChannel()) return@synchronized showDigest(target, channelId, text)
       val generation = checkNotNull(publicationGeneration(target, PendingIntent.FLAG_CANCEL_CURRENT))
       try {
         val contentIntent = contentPendingIntent(target)
@@ -434,7 +433,6 @@ internal class ConversationReplyNotifier(
     target: ConversationNotificationTarget,
     notification: Notification,
   ) {
-    if (channelFor(target) == conversationChannelId) ensureChannel()
     ensureConversationShortcut(target)
     notificationManager().notify(target.notificationTag, conversationNotificationId, notification)
   }
@@ -460,7 +458,7 @@ internal class ConversationReplyNotifier(
     generation: PendingIntent,
   ): NotificationCompat.Builder =
     NotificationCompat
-      .Builder(context, channelFor(target) ?: conversationChannelId)
+      .Builder(context, channelFor(target) ?: chatStyleChannel() ?: conversationChannelId)
       .setSmallIcon(ai.openclaw.app.somark.SomarkIcons.smallIcon(context))
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -595,23 +593,19 @@ internal class ConversationReplyNotifier(
    * deliveries) already send their own styled push, so their chat copy stays silent.
    */
   private fun channelFor(target: ConversationNotificationTarget): String? {
-    if (!target.runId.startsWith("inject-")) return conversationChannelId
+    if (!target.runId.startsWith("inject-")) return chatStyleChannel()
     if (!target.sessionKey.endsWith("notification-digest")) return null
-    val style = SomarkNotificationStyles.style(context, SomarkNotificationStyles.DIGEST) ?: return null
-    return runCatching { SomarkNotificationStyles.ensureChannel(context, style) }.getOrNull()
+    return styleChannel(SomarkNotificationStyles.DIGEST)
   }
 
-  private fun ensureChannel() {
-    val channel =
-      NotificationChannel(
-        conversationChannelId,
-        nativeString("Chat"),
-        NotificationManager.IMPORTANCE_HIGH,
-      ).apply {
-        lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-        setShowBadge(true)
-      }
-    notificationManager().createNotificationChannel(channel)
+  /** Agent replies use Jagan's "Chat replies" style; with no style there is no notification, never a default sound. */
+  private fun chatStyleChannel(): String? = styleChannel(SomarkNotificationStyles.CHAT)
+
+  private fun styleChannel(id: String): String? {
+    // The old plain "Chat" channel played the phone default sound; remove it for good.
+    runCatching { notificationManager().deleteNotificationChannel(conversationChannelId) }
+    val style = SomarkNotificationStyles.style(context, id) ?: return null
+    return runCatching { SomarkNotificationStyles.ensureChannel(context, style) }.getOrNull()
   }
 
   private fun notificationManager(): NotificationManager = context.getSystemService(NotificationManager::class.java)
